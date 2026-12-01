@@ -1,6 +1,8 @@
 // Package config provides configuration management for elmos.
 package config
 
+import "sort"
+
 // ArchConfig holds architecture-specific settings for building and emulation.
 type ArchConfig struct {
 	// Name is the architecture name (e.g., "arm64", "arm", "riscv").
@@ -83,6 +85,7 @@ func SupportedArchitectures() []string {
 	for name := range Architectures {
 		archs = append(archs, name)
 	}
+	sort.Strings(archs) // a stable order for doctor's report
 	return archs
 }
 
