@@ -194,7 +194,7 @@ task release:all         # Full release with completions
 > headers, HOSTCFLAGS), maintained for the pinned **v6.18** longterm
 > kernel only (supported upstream until December 2028). Another tag may
 > need new workarounds. If you only want to try things, use the prebuilt
-> kernel and root filesystem (`elmos demo run`) instead of building.
+> kernel and root filesystem (`elmos demo linux`) instead of building.
 
 ### 1. v6.18 `copy_file_range()` Incompatibility
 - **Issue**: v6.18 uses Linux-only syscall in `gen_init_cpio`

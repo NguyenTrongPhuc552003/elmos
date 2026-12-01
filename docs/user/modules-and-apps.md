@@ -7,7 +7,7 @@ Develop kernel modules and userspace applications with ELMOS.
 ### Create Module
 
 ```bash
-./build/elmos module create <name>
+./build/elmos module new <name>
 ```
 
 Generates template in `examples/modules/<name>/` with `Makefile` and `<name>.c`.
@@ -55,7 +55,7 @@ dmesg | tail
 ### Create App
 
 ```bash
-./build/elmos app create <name>
+./build/elmos app new <name>
 ```
 
 Generates template in `examples/apps/<name>/` with `Makefile` and `<name>.c`.
