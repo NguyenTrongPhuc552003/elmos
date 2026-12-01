@@ -116,3 +116,28 @@ func maxInt(a, b int) int {
 	}
 	return b
 }
+
+// MenuCommands returns, for every menu item that runs a command, its label
+// path and the arguments the TUI passes to elmos: the typed input for an
+// item that asks for one (stood in for by its placeholder), its Args
+// otherwise. Tests check each against the command tree.
+func MenuCommands() map[string][]string {
+	m := &Model{}
+	out := map[string][]string{}
+	var walk func(prefix string, items []MenuItem)
+	walk = func(prefix string, items []MenuItem) {
+		for _, it := range items {
+			path := prefix + it.Label
+			switch {
+			case len(it.Children) > 0:
+				walk(path+" > ", it.Children)
+			case it.NeedsInput:
+				out[path] = m.actionToArgs(it.Action, it.InputPlaceholder)
+			default:
+				out[path] = it.Args
+			}
+		}
+	}
+	walk("", buildMenuStructure())
+	return out
+}
