@@ -78,7 +78,7 @@ func buildMenuStructure() []MenuItem {
 			{Label: "Run", Desc: "Boot kernel", Action: "qemu:run", Command: "elmos qemu run", Interactive: true, Args: []string{"qemu", "run"}},
 			{Label: "Debug", Desc: "With GDB server", Action: "qemu:debug", Command: "elmos qemu debug", Interactive: true, Args: []string{"qemu", "debug"}},
 		}},
-		{Label: "GDB", Desc: "Connect debugger", Action: "gdb:connect", Command: "elmos gdb", Args: []string{"gdb"}},
+		{Label: "GDB", Desc: "Connect debugger", Action: "gdb:connect", Command: "elmos gdb", Interactive: true, Args: []string{"gdb"}},
 		{Label: "RootFS", Desc: "Manage root filesystem", Children: []MenuItem{
 			{Label: "Status", Desc: "Show rootfs status", Action: "rootfs:status", Command: "elmos rootfs status", Args: []string{"rootfs", "status"}},
 			{Label: "Create", Desc: "Create rootfs", Action: "rootfs:create", Command: "elmos rootfs create -s <size>", NeedsInput: true, InputPrompt: "Size (e.g. 5G):", InputPlaceholder: "5G"},

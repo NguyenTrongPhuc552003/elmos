@@ -39,6 +39,8 @@ func BuildQEMU(ctx *Context) *cobra.Command {
 		},
 	}
 
+	debugCmd.Flags().BoolVarP(&graphical, "graphical", "g", false, "Graphical mode")
+
 	qemuCmd.AddCommand(runCmd, debugCmd)
 	return qemuCmd
 }
