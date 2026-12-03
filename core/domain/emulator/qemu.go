@@ -90,10 +90,9 @@ func (q *QEMURunner) ConnectGDB() error {
 		return fmt.Errorf("GDB not configured for architecture: %s", q.cfg.Build.Arch)
 	}
 
-	// Get full path for GDB
-	gdbPath, err := q.exec.LookPath(archCfg.GDBBinary)
+	gdbPath, err := q.findGDB(archCfg.GDBBinary)
 	if err != nil {
-		return fmt.Errorf("cross-GDB not found: %s", archCfg.GDBBinary)
+		return err
 	}
 
 	vmlinux := q.ctx.GetVmlinux()
@@ -113,6 +112,23 @@ func (q *QEMURunner) ConnectGDB() error {
 	// Use syscall.Exec to replace current process with GDB
 	env := os.Environ()
 	return q.exec.Exec(gdbPath, args, env)
+}
+
+// findGDB returns the cross debugger: from PATH, or else from elmos's own
+// toolchains (<toolchains>/x-tools/<target>/bin), where elmos doctor also
+// finds it (CheckCrossGDB).
+func (q *QEMURunner) findGDB(binary string) (string, error) {
+	if p, err := q.exec.LookPath(binary); err == nil {
+		return p, nil
+	}
+	if strings.HasSuffix(binary, "-gdb") && q.cfg.Paths.ToolchainsDir != "" {
+		target := strings.TrimSuffix(binary, "-gdb")
+		p := filepath.Join(q.cfg.Paths.ToolchainsDir, "x-tools", target, "bin", binary)
+		if q.fs.Exists(p) {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("cross-GDB not found: %s (not on PATH, not in elmos toolchains)", binary)
 }
 
 // buildArgs constructs the QEMU command line arguments.

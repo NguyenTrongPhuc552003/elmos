@@ -1,10 +1,14 @@
 package emulator
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	elconfig "github.com/NguyenTrongPhuc552003/elmos/core/config"
+	"github.com/NguyenTrongPhuc552003/elmos/core/infra/executor"
+	"github.com/NguyenTrongPhuc552003/elmos/core/infra/filesystem"
 )
 
 func runner(arch string, gdbPort int) (*QEMURunner, *elconfig.ArchConfig) {
@@ -98,5 +102,36 @@ func TestInstallHintPerHost(t *testing.T) {
 		if !strings.Contains(qemuInstallHint(goos), want) {
 			t.Errorf("%s: hint %q lacks %q", goos, qemuInstallHint(goos), want)
 		}
+	}
+}
+
+// elmos gdb finds the cross debugger where elmos doctor does: on PATH, or
+// in elmos's own toolchains.
+func TestFindGDBOnPathThenInElmosToolchains(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &elconfig.Config{}
+	cfg.Paths.ToolchainsDir = dir
+	ex := executor.NewMockExecutor()
+	q := &QEMURunner{exec: ex, fs: filesystem.NewOSFileSystem(), cfg: cfg}
+	const gdb = "aarch64-unknown-linux-gnu-gdb"
+
+	if _, err := q.findGDB(gdb); err == nil {
+		t.Fatal("found a debugger that is nowhere")
+	}
+
+	own := filepath.Join(dir, "x-tools", "aarch64-unknown-linux-gnu", "bin", gdb)
+	if err := os.MkdirAll(filepath.Dir(own), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(own, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := q.findGDB(gdb); err != nil || p != own {
+		t.Fatalf("elmos toolchain: got %q, %v; want %q", p, err, own)
+	}
+
+	ex.LookPathResponses[gdb] = "/usr/bin/" + gdb
+	if p, err := q.findGDB(gdb); err != nil || p != "/usr/bin/"+gdb {
+		t.Fatalf("PATH first: got %q, %v", p, err)
 	}
 }
