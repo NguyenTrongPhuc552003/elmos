@@ -119,3 +119,27 @@ func TestCrossGCCFoundOnPath(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// elmos gdb runs the cross GDB from PATH, so doctor must find it there too,
+// as it does for the cross GCC (audit E16).
+func TestCrossGDBFoundOnPath(t *testing.T) {
+	h, _ := checker(t, "linux", "aarch64-unknown-linux-gnu-gdb")
+	r := find(h.CheckCrossGDB(context.Background()), "Cross Debuggers: arm64 (aarch64-unknown-linux-gnu-gdb)")
+	if r == nil || !r.Passed || !strings.Contains(r.Message, "Found on PATH") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// On a host without Homebrew the QEMU that boots the configured
+// architecture is the one doctor requires, not always the arm64 one.
+func TestLinuxChecksConfiguredQEMU(t *testing.T) {
+	h, cfg := checker(t, "linux", "qemu-system-riscv64", "make", "git")
+	cfg.Build.Arch = "riscv"
+	res := h.CheckPackages(context.Background())
+	if r := find(res, "Host tools: qemu-system-riscv64"); r == nil || !r.Passed || !r.Required {
+		t.Fatalf("riscv QEMU: %+v", res)
+	}
+	if r := find(res, "Host tools: qemu-system-aarch64"); r != nil {
+		t.Fatalf("arm64 QEMU required for a riscv workspace: %+v", r)
+	}
+}

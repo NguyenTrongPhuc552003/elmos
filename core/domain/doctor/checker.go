@@ -49,22 +49,36 @@ func (h *HealthChecker) macOS() bool { return h.goos == "darwin" }
 
 // hostTools are what the workflow needs on a host without Homebrew (Linux,
 // Windows): found on PATH, from the system's own packages.
+// The QEMU binary is the configured architecture's (qemuBinary).
 var hostTools = []struct {
 	cmd      string
 	required bool
 }{
-	{"qemu-system-aarch64", true},
+	{"qemu-system", true},
 	{"make", true},
 	{"git", true},
 	{"clang", false},
+}
+
+// qemuBinary is the QEMU that boots the configured architecture, arm64's
+// when none is configured.
+func (h *HealthChecker) qemuBinary() string {
+	if a := elconfig.GetArchConfig(h.cfg.Build.Arch); a != nil && a.QEMUBinary != "" {
+		return a.QEMUBinary
+	}
+	return elconfig.GetArchConfig("arm64").QEMUBinary
 }
 
 // checkHostTools checks hostTools on PATH (hosts other than macOS).
 func (h *HealthChecker) checkHostTools() []CheckResult {
 	var results []CheckResult
 	for _, t := range hostTools {
-		r := CheckResult{Name: "Host tools: " + t.cmd, Required: t.required}
-		if p, err := h.exec.LookPath(t.cmd); err == nil {
+		cmd := t.cmd
+		if cmd == "qemu-system" {
+			cmd = h.qemuBinary()
+		}
+		r := CheckResult{Name: "Host tools: " + cmd, Required: t.required}
+		if p, err := h.exec.LookPath(cmd); err == nil {
 			r.Passed, r.Message = true, p
 		} else {
 			r.Message = "install it with your system's package manager"
@@ -315,6 +329,14 @@ func (h *HealthChecker) CheckCrossGDB(ctx context.Context) []CheckResult {
 			if h.fs.Exists(toolchainBin) {
 				passed = true
 				message = "Found in elmos toolchains"
+			}
+		}
+		// elmos gdb runs the debugger from PATH, so one found there counts
+		// too, as for the cross GCC (audit E16).
+		if !passed {
+			if p, err := h.exec.LookPath(binary); err == nil {
+				passed = true
+				message = "Found on PATH: " + p
 			}
 		}
 
