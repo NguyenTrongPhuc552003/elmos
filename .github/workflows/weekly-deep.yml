@@ -22,7 +22,7 @@ jobs:
     # for six hours in elmos's run 45159999227) fails within the hour
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The gate's tools (haven's action at the engine pin)
         uses: NguyenTrongPhuc552003/haven/.github/actions/gate-tools@4d26a363d5e9779fc7bd2424982e6d99d6bf9a12
       - name: Deep tier
