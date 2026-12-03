@@ -1,150 +1,95 @@
 # QEMU Integration
 
-Run and debug kernels using ELMOS's QEMU integration.
+Run and debug kernels using ELMOS's QEMU integration. Commands and
+options here are those of `core/app/commands/qemu.go`; the QEMU command
+line is built in `core/domain/emulator/qemu.go`.
 
 ---
 
 ## CLI Reference
 
 ```bash
-elmos qemu [flags]
-
-Flags:
-  -r, --run         Run mode (boot kernel)
-  -d, --debug       Debug mode (tmux + GDB)
-  -t, --target      Path to app or module (repeatable)
-  -l, --list        List available machines
-  -p, --pick        Select specific machine
-      --graphical   Use graphical display
+elmos qemu run [-g]     # boot the kernel
+elmos qemu debug [-g]   # boot halted, with a GDB stub
+elmos gdb               # attach the cross GDB to a debug session
 ```
+
+`-g`, `--graphical`: a graphical display instead of the serial console.
+
+Both QEMU commands need the workspace mounted (`elmos init`), a built
+kernel (`elmos kernel build`) and a root filesystem
+(`elmos rootfs create`).
 
 ---
 
-## Run Modes
-
-### Basic Run
+## Run
 
 ```bash
-elmos qemu -r
+elmos qemu run
 ```
 
-Boots kernel with generated rootfs. Output:
+Boots the configured architecture's kernel with the disk image as the
+root filesystem (`root=/dev/vda`) and the serial console on the terminal
+(`-nographic -serial mon:stdio`). `Ctrl-A X` quits QEMU.
 
-```
-→ Starting QEMU...
-[    0.000000] Booting Linux on physical CPU 0x0000000000
-[    0.000000] Linux version 6.0.0-dirty ...
-...
-System ready.
-#
-```
-
-### Debug Mode
+## Debug
 
 ```bash
-elmos qemu -d
+elmos qemu debug        # terminal 1: QEMU waits for the debugger
+elmos gdb               # terminal 2
 ```
 
-Opens tmux session with:
-
-- **Left pane**: QEMU (paused at boot)
-- **Right pane**: GDB connected to kernel
-
-```bash
-# In GDB pane
-(gdb) break start_kernel
-(gdb) continue
-```
-
-### With Targets
-
-Load userspace apps or kernel modules:
-
-```bash
-# Run with user application
-elmos qemu -r -t ./examples/apps/hello/hello
-
-# Debug with kernel module
-elmos qemu -d -t ./examples/modules/hello/hello.ko
-```
-
-Targets are synced to `/mnt/share` inside the guest.
+`qemu debug` adds a GDB stub on `tcp::<gdb_port>` (default 1234) and
+starts the CPU halted (`-S`). `elmos gdb` runs the architecture's cross
+GDB from `PATH` with `vmlinux`, connects to `localhost:<gdb_port>`, opens
+`layout src` and sets a breakpoint at `start_kernel`. Put elmos's
+toolchains on `PATH` with `eval "$(elmos toolchains env)"` if the GDB is
+not found.
 
 ---
 
-## Machine Selection
+## Modules in the Guest
 
-### List Machines
-
-```bash
-elmos qemu -l
-```
-
-Shows available QEMU machines for current architecture:
-
-```
-ℹ Available QEMU Machines for arm64:
-  * virt - QEMU 10.2 ARM Virtual Machine (default)
-    raspi3b - Raspberry Pi 3B
-    raspi4b - Raspberry Pi 4B
-    sbsa-ref - QEMU SBSA Reference
-```
-
-### Pick Machine
-
-```bash
-elmos qemu -p raspi4b -r
-```
-
-Uses Raspberry Pi 4B machine instead of default `virt`.
-
----
-
-## RunOptions (Developer Reference)
-
-```go
-// core/domain/emulator/options.go
-type RunOptions struct {
-    Debug     bool     // Enable GDB stub
-    Run       bool     // Run mode
-    Graphical bool     // GUI display
-    Targets   []Target // Apps/modules to load
-    Machine   string   // Override machine
-}
-```
+The host's modules directory (`examples/modules/` in the workspace) is
+shared into the guest over virtio-9p (mount tag `modules_mount`). The
+guest's init mounts it at `/mnt/modules` and runs `guesync.sh`, which
+elmos writes there before each boot; it loads every `.ko` it finds with
+`insmod` (`assets/templates/init/`).
 
 ---
 
 ## Architecture Defaults
 
-| Arch  | QEMU Binary           | Default Machine    | Console   |
-| ----- | --------------------- | ------------------ | --------- |
-| arm64 | `qemu-system-aarch64` | `virt`             | `ttyAMA0` |
-| arm   | `qemu-system-arm`     | `virt,highmem=off` | `ttyAMA0` |
-| riscv | `qemu-system-riscv64` | `virt`             | `ttyS0`   |
+| Arch  | QEMU binary           | Machine            | CPU          | Console   |
+| ----- | --------------------- | ------------------ | ------------ | --------- |
+| arm64 | `qemu-system-aarch64` | `virt`             | `cortex-a72` | `ttyAMA0` |
+| arm   | `qemu-system-arm`     | `virt,highmem=off` | `cortex-a15` | `ttyAMA0` |
+| riscv | `qemu-system-riscv64` | `virt`             | `rv64`       | `ttyS0`   |
+
+Memory and CPU count come from the `qemu` section of `elmos.yaml`
+(`memory`, `smp`). There is no option to pick another machine.
 
 ---
 
 ## Graphical Mode
 
 ```bash
-elmos qemu -r --graphical
+elmos qemu run -g
 ```
 
-Opens QEMU with GUI window (requires virtio-gpu kernel config).
+Opens a QEMU window (Cocoa on macOS) with virtio GPU, keyboard and mouse,
+and the console on `tty0`. The kernel needs virtio GPU support.
 
 ---
 
 ## Networking
 
-QEMU runs with user-mode networking:
+User-mode networking with SSH forwarded from the host:
 
-- Guest can access internet
-- Host accessible at `10.0.2.2`
-- SSH forwarded: host `:2222` → guest `:22`
+- host port `<ssh_port>` (default 2222) to guest port 22;
+- the guest reaches the host at `10.0.2.2`.
 
 ```bash
-# From host
 ssh -p 2222 root@localhost
 ```
 
@@ -152,10 +97,9 @@ ssh -p 2222 root@localhost
 
 ## Troubleshooting
 
-| Issue              | Solution                                  |
-| ------------------ | ----------------------------------------- |
-| "Kernel not found" | Run `elmos kernel build` first            |
-| "No rootfs"        | Run `elmos rootfs create`                 |
-| Boot hangs         | Check kernel config for `CONFIG_SERIAL_*` |
-| Invalid machine    | Run `elmos qemu -l` to see valid options  |
-| GDB fails          | Install `gdb` via Homebrew                |
+| Issue                       | Solution                                                         |
+| --------------------------- | ---------------------------------------------------------------- |
+| no kernel image             | `elmos kernel build`                                             |
+| no root filesystem          | `elmos rootfs create`                                            |
+| boot hangs with no output   | check the kernel config for the console's serial driver          |
+| `elmos gdb`: GDB not found  | `elmos toolchains build`, then `eval "$(elmos toolchains env)"`, or a cross GDB from the system's packages on `PATH` |

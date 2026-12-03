@@ -40,7 +40,7 @@ Yes, via menuconfig.
 ## Development
 
 **How to develop modules/apps?**  
-Use `./build/elmos module/app create`, then `make`.
+Use `./build/elmos module new` or `app new`, then `make`.
 
 **Cross-compilation?**  
 Automatic with detected toolchains.
