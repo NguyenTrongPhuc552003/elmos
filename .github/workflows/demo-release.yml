@@ -38,7 +38,7 @@ jobs:
       TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The tag is new
         run: |
           [[ "$TAG" =~ ^demo-linux-v6\.18-[0-9]+$ ]] || { echo "FAIL: '$TAG' is not demo-linux-v6.18-N"; exit 1; }
@@ -48,7 +48,7 @@ jobs:
           if gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q ".[].tag_name" | grep -qx "$TAG"; then
             echo "FAIL: a release for $TAG exists"; exit 1
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: NguyenTrongPhuc552003/haven
           ref: ${{ inputs.haven_ref }}
@@ -71,7 +71,7 @@ jobs:
           print(f"kdal_commit={d['kdal']['commit']}")
           print(f"qemu={d['ci']['qemu']}")
           EOF
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ steps.pins.outputs.kdal_repository }}
           ref: ${{ steps.pins.outputs.kdal_commit }}
@@ -171,7 +171,7 @@ jobs:
           } > dist/MANIFEST.txt
           (cd dist && sha256sum Image.gz rootfs.ext4.gz modules.tar.gz virt-kdal.dtb MANIFEST.txt > SHA256SUMS)
           ls -l dist; cat dist/SHA256SUMS
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Boot check on the runner (D4)
@@ -216,8 +216,8 @@ jobs:
       qemu: ${{ steps.t.outputs.qemu }}
       seconds: ${{ steps.t.outputs.seconds }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: QEMU
