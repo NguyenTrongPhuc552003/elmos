@@ -1,11 +1,15 @@
-# GitHub Actions: vet, test and build elmos on Linux, macOS and Windows;
-# the quality gate (formatting, linters, vulnerabilities) on Linux.
-# elmos's full workflow targets macOS hosts; the other two check that the
-# code builds and its tests pass there (multi-platform direction).
+# GitHub Actions: vet, test and build elmos on Linux and Windows, the
+# kernel patches and the quality gate (formatting, linters,
+# vulnerabilities) on Linux; "ci ok" is the check main requires. elmos's
+# full workflow targets macOS hosts: macOS runs after each push to main
+# and daily (macos.yml), not on pull requests (see below).
 name: ci
 
 on:
+  # branches are checked through their pull requests; a push to a branch
+  # would start a second, identical run beside the pull request's
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -22,46 +26,44 @@ jobs:
       - name: Quality gate (whole tree)
         run: scripts/gate ci
 
+  # macOS is not here: GitHub's hosted macOS arm64 runners often never take
+  # the job ("not acquired by Runner of type hosted even after multiple
+  # attempts", with a capacity notice), and the cancel blocked merges. The
+  # macOS jobs run after each push to main and daily (macos.yml); the Go
+  # steps have one definition (go.yml) for every operating system.
   go:
     name: vet, test, build (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: Vet
-        run: go vet ./...
-      - name: Test
-        run: go test ./...
-      - name: Build
-        run: go build -o build/ ./cmd/elmos
-
-  macos-e2fsck:
-    name: rootfs image passes e2fsck (macOS)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: Install e2fsprogs
-        run: brew install e2fsprogs
-      - name: Rootfs test with e2fsck available
-        run: go test -run TestCreateDefaultsToOCIAndWritesACleanImage -v ./core/domain/rootfs/
+        os: [ubuntu-latest, windows-latest]
+    uses: ./.github/workflows/go.yml
+    with:
+      os: ${{ matrix.os }}
 
   kernel-patches:
-    name: kernel patches apply and build (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: kernel patches apply and build (ubuntu-24.04)
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - name: The v6.18 patches apply; gen_init_cpio builds and copies data
         run: scripts/check-kernel-patches.sh v6.18
+
+  # The one check main's ruleset requires: every job above passed (a new
+  # job is required by being listed in needs, not in the ruleset).
+  ci-ok:
+    name: ci ok
+    needs: [quality-gate, go, kernel-patches]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          bad = {j: n["result"] for j, n in json.loads(os.environ["RESULTS"]).items() if n["result"] != "success"}
+          for j, r in sorted(bad.items()):
+              print(f"{j}: {r}")
+          sys.exit(1 if bad else 0)
+          PY
