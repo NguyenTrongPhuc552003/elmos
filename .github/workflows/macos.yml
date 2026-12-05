@@ -1,0 +1,46 @@
+# elmos on macOS, its main host: after each push to main, daily, and on
+# request. Not on pull requests: GitHub's hosted macOS arm64 runners often
+# never take the job ("not acquired by Runner of type hosted even after
+# multiple attempts"), and a check that cannot run must not block a merge.
+# A failure here is a real macOS regression; a cancel with that message is
+# GitHub's capacity, and the next run tries again.
+name: macos
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "47 3 * * *" # daily, 03:47 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    uses: ./.github/workflows/go.yml
+    with:
+      os: macos-latest
+
+  e2fsck:
+    name: rootfs image passes e2fsck (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install e2fsprogs
+        run: brew install e2fsprogs
+      - name: Rootfs test with e2fsck available
+        run: go test -run TestCreateDefaultsToOCIAndWritesACleanImage -v ./core/domain/rootfs/
+
+  kernel-patches:
+    name: kernel patches apply and build (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: The v6.18 patches apply; gen_init_cpio builds and copies data
+        run: scripts/check-kernel-patches.sh v6.18
