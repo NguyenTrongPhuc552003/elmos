@@ -27,9 +27,11 @@ func Load(configPath string) (*Config, error) {
 		// Use specific config file
 		v.SetConfigFile(configPath)
 	} else {
-		// Set config name and search paths
+		// Set config name and search paths. No SetConfigType: with a type set,
+		// viper also accepts a file named exactly "elmos" with no extension,
+		// which in build/ is the binary itself ('elmos init' then wrote its
+		// YAML over it). Only elmos.yaml (or another extension) is a config.
 		v.SetConfigName("elmos")
-		v.SetConfigType("yaml")
 		v.AddConfigPath(".")                                                  // Current directory
 		v.AddConfigPath(filepath.Join(".", "build"))                          // Build directory
 		v.AddConfigPath(filepath.Join(os.Getenv("HOME"), ".config", "elmos")) // User config
