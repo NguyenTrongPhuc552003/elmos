@@ -72,3 +72,27 @@ func assertMissing(t *testing.T, path string) {
 		t.Fatalf("expected %s to be absent, stat error: %v", path, err)
 	}
 }
+
+// The documented build puts the binary at build/elmos, which is also a
+// config search path; the binary must not be taken for the config file,
+// or 'elmos init' writes its YAML over the binary (getting-started CI,
+// docs/developer/getting-started-ci.md).
+func TestLoadDoesNotTakeTheBinaryForTheConfig(t *testing.T) {
+	root := t.TempDir()
+	changeDir(t, root)
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	bin := filepath.Join(root, "build", "elmos")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("\x7fELF\x02\x01\x01 not yaml\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("load with the binary in build/: %v", err)
+	}
+	if cfg.ConfigFile != "" {
+		t.Fatalf("config file = %q, want none", cfg.ConfigFile)
+	}
+}
