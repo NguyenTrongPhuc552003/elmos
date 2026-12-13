@@ -82,8 +82,7 @@ jobs:
         env:
           QEMU_PIN: ${{ steps.pins.outputs.qemu }}
         run: |
-          sudo apt-get -o Acquire::Retries=5 update -qq
-          sudo apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends \
+          scripts/ci/apt-install.sh \
             qemu-system-arm device-tree-compiler clang lld llvm make bc flex bison \
             libelf-dev libssl-dev xz-utils
           v=$(qemu-system-aarch64 --version | head -1)
