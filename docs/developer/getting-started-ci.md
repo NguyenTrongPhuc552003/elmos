@@ -44,3 +44,26 @@ which needs a terminal. Step 5 checks the half that elmos itself starts.
 A failure in a row marked [?] is a finding: recorded, then fixed with a
 test first where the cause is in elmos, or listed as a limit where it is
 the host.
+
+## Results
+
+First run (49079310932): G1's `init` passed and then every architecture
+failed at `arch` with "build:: command not found" [F]. `init` had written
+its configuration over the binary: with a config type set, viper takes a
+file named exactly `elmos` in a search path for the configuration, and
+`build/` is a search path where the documented build puts the binary [F].
+Fixed in #59, test first (the test failed on the old loader with "yaml:
+control characters are not allowed"). It hit everyone who followed
+[installation](../user/installation.md) from a fresh checkout without an
+`elmos.yaml` [I].
+
+Second run (49081530168, after #59):
+
+| Row | arm64 | arm | riscv |
+| - | - | - | - |
+| G1 to G6 | all pass | all pass | all pass |
+| Job time | 46 min | 24 min | 16 min |
+
+G1 to G6 hold for all three, including the rows marked [?] [F]. The GDB
+stub answered `qSupported` with `PacketSize=20020` on each [F]. `elmos gdb`
+stays outside the check, as designed.
