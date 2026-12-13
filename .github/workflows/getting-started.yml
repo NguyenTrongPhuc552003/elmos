@@ -1,0 +1,47 @@
+# The getting-started path on macOS for arm64, arm and riscv
+# (docs/developer/getting-started-ci.md): weekly, on request, and on pull
+# requests that change it. Not a required check: GitHub's macOS runners
+# are often not available (see macos.yml); a cancel with "not acquired by
+# Runner" is capacity, not a result.
+name: getting started
+
+on:
+  schedule:
+    - cron: "37 4 * * 3" # Wednesdays 04:37 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/getting-started.yml
+      - scripts/ci/getting-started.sh
+
+permissions:
+  contents: read
+
+jobs:
+  path:
+    name: getting started (${{ matrix.arch }}, macOS)
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, arm, riscv]
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build elmos
+        run: go build -o build/elmos ./cmd/elmos
+      - name: Host tools (elmos doctor's required packages)
+        run: |
+          brew install llvm lld gnu-sed make libelf qemu fakeroot coreutils
+          build/elmos doctor --fix || true
+      - name: Getting-started path
+        run: scripts/ci/getting-started.sh ${{ matrix.arch }}
+      - name: Logs
+        if: always()
+        run: for f in build/getting-started/*.log; do echo "== $f"; tail -15 "$f"; done
+      - name: Detach the workspace volume
+        if: always()
+        run: hdiutil detach /Volumes/ci -force 2>/dev/null || true

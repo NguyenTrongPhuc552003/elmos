@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# The getting-started path for one architecture, without prompts
+# (docs/developer/getting-started-ci.md): init, arch, kernel clone, config
+# and build, rootfs create, qemu run until "System ready.", and qemu debug
+# answering on its GDB port. Prints one "ROW name ok|FAIL" line per step
+# and stops at the first failure.
+#
+# Usage: scripts/ci/getting-started.sh ARCH [ELMOS]
+set -uo pipefail
+
+arch=${1:?arch}
+elmos=${2:-build/elmos}
+logs=${LOGS:-build/getting-started}
+mkdir -p "$logs"
+
+row() { # row NAME COMMAND...: run with the log in $logs/NAME.log
+	local name=$1 st
+	shift
+	echo "== $name: $*"
+	"$@" >"$logs/$name.log" 2>&1
+	st=$?
+	if [ "$st" = 0 ]; then
+		echo "ROW $name ok"
+		return 0
+	fi
+	echo "ROW $name FAIL (exit $st)"
+	tail -40 "$logs/$name.log"
+	return 1
+}
+
+wait_for() { # wait_for FILE TEXT SECONDS
+	local i
+	for ((i = 0; i < $3; i++)); do
+		grep -q "$2" "$1" 2>/dev/null && return 0
+		sleep 1
+	done
+	return 1
+}
+
+stop_qemu() {
+	pkill -f "qemu-system-" 2>/dev/null || true
+	sleep 2
+}
+
+boot() {
+	"$elmos" qemu run </dev/null >"$logs/console-run.log" 2>&1 &
+	local pid=$! ok=0
+	wait_for "$logs/console-run.log" "System ready." 600 && ok=1
+	stop_qemu
+	kill "$pid" 2>/dev/null
+	wait "$pid" 2>/dev/null
+	tail -5 "$logs/console-run.log"
+	[ "$ok" = 1 ]
+}
+
+gdb_stub() {
+	"$elmos" qemu debug </dev/null >"$logs/console-debug.log" 2>&1 &
+	local pid=$! ok=0
+	python3 - <<'PY' && ok=1
+import socket, sys, time
+for _ in range(60):
+    try:
+        s = socket.create_connection(("127.0.0.1", 1234), timeout=5)
+        break
+    except OSError:
+        time.sleep(1)
+else:
+    sys.exit("no GDB stub on port 1234")
+s.sendall(b"$qSupported#37")
+data, end = b"", time.time() + 10
+while time.time() < end and b"PacketSize" not in data:
+    data += s.recv(4096)
+print(data[:120])
+sys.exit(0 if b"PacketSize" in data else "no qSupported answer")
+PY
+	stop_qemu
+	kill "$pid" 2>/dev/null
+	wait "$pid" 2>/dev/null
+	[ "$ok" = 1 ]
+}
+
+row G1-init "$elmos" init ci &&
+	row G1-arch "$elmos" arch "$arch" &&
+	row G2-clone "$elmos" kernel clone &&
+	row G3-config "$elmos" kernel config defconfig &&
+	row G3-build "$elmos" kernel build &&
+	row G4-rootfs "$elmos" rootfs create &&
+	row G5-run boot &&
+	row G6-debug gdb_stub
