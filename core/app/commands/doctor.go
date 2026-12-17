@@ -63,6 +63,10 @@ func BuildDoctor(ctx *Context) *cobra.Command {
 			if fixErr != nil {
 				return fmt.Errorf("failed to write host headers: %w", fixErr)
 			}
+			if issues > 0 {
+				// a missing required tool is a failure (S7)
+				return fmt.Errorf("%d required check(s) failed", issues)
+			}
 			return nil
 		},
 	}
