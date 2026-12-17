@@ -55,6 +55,11 @@ jobs:
           make ARCH=arm64 LLVM=1 defconfig
           scripts/kconfig/merge_config.sh -m .config ../sdk/kernel.cfg
           make ARCH=arm64 LLVM=1 olddefconfig
+          # every fragment line must survive olddefconfig, which drops an
+          # option whose dependencies are not met without a word (S9)
+          grep -E '^(CONFIG_[A-Za-z0-9_]+=|# CONFIG_[A-Za-z0-9_]+ is not set)' ../sdk/kernel.cfg | while IFS= read -r line; do
+            grep -qxF -- "$line" .config || { echo "kernel.cfg: '$line' is not in the final .config" >&2; exit 1; }
+          done
           start=$(date +%s)
           make ARCH=arm64 LLVM=1 -j"$(nproc)" Image.gz modules
           echo "kernel build seconds: $(( $(date +%s) - start )) on $(nproc) CPUs" | tee ../build-time.txt
@@ -124,6 +129,12 @@ jobs:
           . sdk/versions.env
           echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
           TAG="linux-${LINUX_VERSION}-${GITHUB_RUN_NUMBER}"
+          # a re-run keeps its run number: never push over a published
+          # build that HAVEN or KDAL may pin (S8)
+          if oras manifest fetch "$PACKAGE:$TAG" > /dev/null 2>&1; then
+            echo "$PACKAGE:$TAG already exists: start a new run instead of re-running this one" >&2
+            exit 1
+          fi
           cd out
           oras push "$PACKAGE:$TAG" \
             --artifact-type application/vnd.haven.elmos-sdk.v1 \
