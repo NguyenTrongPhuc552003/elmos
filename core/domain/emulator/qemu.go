@@ -234,11 +234,15 @@ func (q *QEMURunner) executeQEMU(ctx context.Context, binary string, args []stri
 	case sig := <-sigChan:
 		fmt.Println("\nReceived interrupt, stopping QEMU...")
 		stop()
-		<-done
+		if err := <-done; err != nil {
+			return fmt.Errorf("QEMU stopped by %v: %w", sig, err)
+		}
 		return fmt.Errorf("QEMU stopped by %v", sig)
 	case <-ctx.Done():
 		stop()
-		<-done
+		if err := <-done; err != nil {
+			return fmt.Errorf("%w (QEMU: %v)", ctx.Err(), err)
+		}
 		return ctx.Err()
 	}
 }
