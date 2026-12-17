@@ -32,3 +32,15 @@ later. **[F]** observed, **[I]** inference, **[P]** proposal.
 | X5 | `go test ./...` and every CI job | pass |
 | X6 | the weekly getting-started job (on request) | all rows pass on arm64, arm and riscv; G6 still answers on 127.0.0.1 |
 | X7 | S8 and S9 | read in the workflow; they run with the next SDK build (no SDK build is made for this change) |
+
+## Results (pull request #61)
+
+| Row | Result |
+| - | - |
+| X1 | holds: the debug-argument tests pass with `tcp:127.0.0.1:1235`, `hostfwd=tcp:127.0.0.1:2222-:22` and `nokaslr` only in debug [F] |
+| X2 | holds: `Load` returns the parse error; `main` prints it and exits 1 [F] |
+| X3 | holds: the saved file names no derived path, and they reload as not explicit [F] |
+| X4 | holds: the default is 1 to 8 [F] |
+| X5 | holds after one round: the doctor tests ran on runners missing required tools, so doctor now failed there as S7 intends; they accept exactly that error (and fail if doctor exits 0 while reporting a missing tool); the quality gate asked for QEMU's error after a signal to be used, not dropped. Every CI job then passed [F] |
+| X6 | the getting-started run on this branch (50074218233) was still queued for a macOS runner at merge; its result is added when it ends |
+| X7 | read in the workflow; runs with the next SDK build |
