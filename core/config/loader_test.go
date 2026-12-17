@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -94,5 +95,68 @@ func TestLoadDoesNotTakeTheBinaryForTheConfig(t *testing.T) {
 	}
 	if cfg.ConfigFile != "" {
 		t.Fatalf("config file = %q, want none", cfg.ConfigFile)
+	}
+}
+
+// A configuration file that does not parse is an error, not a silent
+// fall-back to defaults that the next save writes over the file
+// (docs/developer/stabilization-20261217.md, S2).
+func TestLoadReportsAConfigThatDoesNotParse(t *testing.T) {
+	root := t.TempDir()
+	changeDir(t, root)
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	if err := os.WriteFile(filepath.Join(root, "elmos.yaml"), []byte("build: [arch: arm64\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(""); err == nil {
+		t.Fatal("Load accepted an elmos.yaml that does not parse")
+	}
+}
+
+// Save leaves out workspace paths that equal the defaults computed for the
+// configuration's own volume, so they stay derived on reload and a later
+// 'init NEWNAME' moves them (S3).
+func TestSaveLeavesDerivedWorkspacePathsOut(t *testing.T) {
+	root := t.TempDir()
+	changeDir(t, root)
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "elmos.yaml")
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"kernel_dir", "rootfs_dir", "disk_image", "mount_point"} {
+		if strings.Contains(string(data), key+":") && !strings.Contains(string(data), key+": \"\"") {
+			t.Errorf("saved file names %s although it is derived:\n%s", key, data)
+		}
+	}
+	again, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ExplicitPaths.KernelDir || again.ExplicitPaths.RootfsDir || again.ExplicitPaths.DiskImage {
+		t.Errorf("derived paths came back explicit: %+v", again.ExplicitPaths)
+	}
+}
+
+// QEMU's virt machine takes at most 8 CPUs with its default GIC, so the
+// default must not follow a larger host (S4).
+func TestDefaultSMPIsAtMostEight(t *testing.T) {
+	root := t.TempDir()
+	changeDir(t, root)
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.QEMU.SMP < 1 || cfg.QEMU.SMP > 8 {
+		t.Fatalf("qemu.smp default %d, want 1 to 8", cfg.QEMU.SMP)
 	}
 }
