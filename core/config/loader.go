@@ -112,7 +112,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("qemu.memory", DefaultMemory)
 	v.SetDefault("qemu.gdb_port", DefaultGDBPort)
 	v.SetDefault("qemu.ssh_port", DefaultSSHPort)
-	v.SetDefault("qemu.smp", runtime.NumCPU())
+	v.SetDefault("qemu.smp", defaultSMP(runtime.NumCPU()))
 
 	// Paths defaults
 	v.SetDefault("paths.debian_mirror", DefaultDebianMirror)
@@ -165,4 +165,16 @@ func setIfEmpty(target *string, value string) {
 	if *target == "" {
 		*target = value
 	}
+}
+
+// defaultSMP is the host's CPU count, at most 8: QEMU's virt machine with
+// its default GIC takes no more (stabilization-20261217, S4).
+func defaultSMP(cpus int) int {
+	if cpus > 8 {
+		return 8
+	}
+	if cpus < 1 {
+		return 1
+	}
+	return cpus
 }

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/NguyenTrongPhuc552003/elmos/core/app"
@@ -18,10 +19,13 @@ func main() {
 	fs := filesystem.NewOSFileSystem()
 
 	// Load configuration
+	// A configuration that cannot be read is an error: running on
+	// defaults would let the next save write over the user's file
+	// (docs/developer/stabilization-20261217.md, S2)
 	cfg, err := config.Load("")
 	if err != nil {
-		// Continue with defaults on error
-		cfg = config.Get()
+		fmt.Fprintf(os.Stderr, "elmos: %v\n", err)
+		os.Exit(1)
 	}
 
 	// Create application with all dependencies wired

@@ -26,9 +26,7 @@ func TestDoctorReportsMissingElfHeaderWithoutDownload(t *testing.T) {
 	requests := stubHeaderDownload(t, http.StatusOK, "header contents")
 
 	output, err := executeDoctor(t, newDoctorCommand(librariesDir))
-	if err != nil {
-		t.Fatal(err)
-	}
+	requiredFailureOnly(t, output, err)
 	// the header shims are required on macOS only (Linux has the headers)
 	want := "elf.h - optional"
 	if runtime.GOOS == "darwin" {
@@ -52,9 +50,7 @@ func TestDoctorFixWritesEmbeddedHeaders(t *testing.T) {
 	requests := stubHeaderDownload(t, http.StatusServiceUnavailable, "")
 
 	output, err := executeDoctor(t, newDoctorCommand(librariesDir), "--fix")
-	if err != nil {
-		t.Fatal(err)
-	}
+	requiredFailureOnly(t, output, err)
 	if *requests != 0 {
 		t.Fatalf("fix made %d HTTP requests, want none", *requests)
 	}
@@ -162,4 +158,20 @@ func executeDoctor(t *testing.T, cmd *cobra.Command, args ...string) (string, er
 		t.Fatal(err)
 	}
 	return string(output), runErr
+}
+
+// requiredFailureOnly: doctor fails exactly when a required check is
+// missing (docs/developer/stabilization-20261217.md, S7); this runner may
+// lack required tools, so that error is the only one allowed here.
+func requiredFailureOnly(t *testing.T, output string, err error) {
+	t.Helper()
+	missing := strings.Contains(output, "(missing)")
+	switch {
+	case err == nil && missing:
+		t.Fatalf("doctor reported a missing required tool and exited 0:\n%s", output)
+	case err != nil && !missing:
+		t.Fatalf("doctor failed with nothing missing: %v\n%s", err, output)
+	case err != nil && !strings.Contains(err.Error(), "required check(s) failed"):
+		t.Fatal(err)
+	}
 }

@@ -75,15 +75,32 @@ func TestOnlyRISCVGetsTheDefaultBIOS(t *testing.T) {
 }
 
 // The debugger elmos starts (ConnectGDB) connects to QEMU.GDBPort, so the
-// stub must listen there, not on QEMU's -s default of 1234.
+// stub must listen there, not on QEMU's -s default of 1234, and only on
+// this machine: an empty host part listens on every interface
+// (docs/developer/stabilization-20261217.md, S1).
 func TestDebugListensOnTheConfiguredGDBPort(t *testing.T) {
 	q, a := runner("arm64", 1235)
 	args := q.buildArgs(a, "/w/Image", RunOptions{Debug: true})
-	if value(args, "-gdb") != "tcp::1235" || !has(args, "-S") {
-		t.Fatalf("debug args %v, want -gdb tcp::1235 and -S", args)
+	if value(args, "-gdb") != "tcp:127.0.0.1:1235" || !has(args, "-S") {
+		t.Fatalf("debug args %v, want -gdb tcp:127.0.0.1:1235 and -S", args)
 	}
 	if has(args, "-s") {
 		t.Fatalf("-s opens port 1234 as well: %v", args)
+	}
+}
+
+// The SSH forward listens on this machine only (S1); a debug boot turns
+// KASLR off so that 'break start_kernel' hits (S5).
+func TestForwardOnLocalhostAndNoKASLRWhenDebugging(t *testing.T) {
+	q, a := runner("arm64", 1234)
+	for _, debug := range []bool{false, true} {
+		args := q.buildArgs(a, "/w/Image", RunOptions{Debug: debug})
+		if !strings.Contains(value(args, "-netdev"), "hostfwd=tcp:127.0.0.1:2222-:22") {
+			t.Errorf("debug=%v: -netdev %q, want hostfwd on 127.0.0.1", debug, value(args, "-netdev"))
+		}
+		if got := strings.Contains(value(args, "-append"), "nokaslr"); got != debug {
+			t.Errorf("debug=%v: nokaslr in -append = %v", debug, got)
+		}
 	}
 }
 

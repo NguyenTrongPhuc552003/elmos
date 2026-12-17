@@ -152,7 +152,7 @@ func (q *QEMURunner) buildArgs(archCfg *elconfig.ArchConfig, kernelImage string,
 	args = append(args,
 		"-drive", fmt.Sprintf("file=%s,format=raw,if=virtio", q.cfg.Paths.DiskImage),
 		"-device", "virtio-net-device,netdev=net0",
-		"-netdev", fmt.Sprintf("user,id=net0,hostfwd=tcp::%d-:22", q.cfg.QEMU.SSHPort),
+		"-netdev", fmt.Sprintf("user,id=net0,hostfwd=tcp:127.0.0.1:%d-:22", q.cfg.QEMU.SSHPort),
 	)
 
 	// 9p share for modules
@@ -181,12 +181,18 @@ func (q *QEMURunner) buildArgs(archCfg *elconfig.ArchConfig, kernelImage string,
 		appendStr += fmt.Sprintf(" console=%s", archCfg.Console)
 	}
 
+	// KASLR moves the kernel, so 'break start_kernel' at its link address
+	// would never hit (S5)
+	if opts.Debug {
+		appendStr += " nokaslr"
+	}
 	args = append(args, "-append", appendStr)
 
 	// Debug: the stub listens where ConnectGDB connects (QEMU.GDBPort);
-	// -s would always use 1234
+	// -s would always use 1234. On 127.0.0.1 only: an empty host part
+	// listens on every interface (stabilization-20261217, S1).
 	if opts.Debug {
-		args = append(args, "-gdb", fmt.Sprintf("tcp::%d", q.cfg.QEMU.GDBPort), "-S")
+		args = append(args, "-gdb", fmt.Sprintf("tcp:127.0.0.1:%d", q.cfg.QEMU.GDBPort), "-S")
 	}
 
 	return args
@@ -212,20 +218,31 @@ func (q *QEMURunner) executeQEMU(ctx context.Context, binary string, args []stri
 		args   []string
 	}{binary, args}
 
-	// Execute in separate goroutine
-	done := make(chan error)
+	// Execute in separate goroutine; cancelling its context stops QEMU
+	qctx, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan error, 1)
 	go func() {
-		done <- shellExec.Run(ctx, cmd.binary, cmd.args...)
+		done <- shellExec.Run(qctx, cmd.binary, cmd.args...)
 	}()
 
-	// Wait for either completion or signal
+	// Wait for either completion or signal. On a signal QEMU is stopped
+	// and waited for, and the run fails: it was interrupted (S6).
 	select {
 	case err := <-done:
 		return err
-	case <-sigChan:
+	case sig := <-sigChan:
 		fmt.Println("\nReceived interrupt, stopping QEMU...")
-		return nil
+		stop()
+		if err := <-done; err != nil {
+			return fmt.Errorf("QEMU stopped by %v: %w", sig, err)
+		}
+		return fmt.Errorf("QEMU stopped by %v", sig)
 	case <-ctx.Done():
+		stop()
+		if err := <-done; err != nil {
+			return fmt.Errorf("%w (QEMU: %v)", ctx.Err(), err)
+		}
 		return ctx.Err()
 	}
 }

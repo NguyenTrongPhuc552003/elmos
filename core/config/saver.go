@@ -37,7 +37,10 @@ func (cfg *Config) Save(path string) error {
 
 // computeDefaults calculates default config for comparison.
 func (cfg *Config) computeDefaults() *Config {
+	// The defaults of THIS volume: with an empty name every derived path
+	// differed and was saved as if set by hand (stabilization-20261217, S3)
 	defaults := &Config{}
+	defaults.Image.VolumeName = cfg.Image.VolumeName
 	if cfg.Paths.ProjectRoot != "" {
 		defaults.Paths.ProjectRoot = cfg.Paths.ProjectRoot
 	}
