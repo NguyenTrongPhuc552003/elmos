@@ -35,6 +35,10 @@ failure stays red; a second capacity miss stays red too. The workflow has
 | Q2 | `runner-retry.yml` after the next `macos` run on `main` | the job runs and logs its decision ("nothing to retry" when the run passed): the trigger and the token work |
 | Q3 | the next runner miss on `main` | retried once, without a person; recorded when it happens |
 
-## Results
+## Results (pull request #62)
 
-To be written after the runs.
+| Row | Result |
+| - | - |
+| Q1 | holds: 6 tests pass in CI and locally [F]. The workflow's own commands, run by hand against real runs, decide "retry" for ELMOS's miss (macos 50272273083, attempt 1), "no" for its second attempt, and "no: started and failed" for three real failures (kdal 44885116332, elmos 50074227619, haven 50460355374) [F] |
+| Q2 | after merge: the first `macos` run on `main` |
+| Q3 | open until the next runner miss |

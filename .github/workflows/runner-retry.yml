@@ -1,7 +1,8 @@
-# One retry when a hosted runner never came (docs/developer/
-# ci-runner-retry-20261219.md): macOS arm64 jobs on main were cancelled
-# after 15 minutes without a machine five times in a week. Only a run on
-# main, on its first attempt, whose failed jobs all have no steps.
+# One retry when a hosted runner never came
+# (docs/developer/ci-runner-retry-20261219.md): macOS arm64 jobs on main were
+# cancelled after 15 minutes without a machine (five times in a week). Only a
+# run on main, on its first attempt, whose failed jobs all have no steps
+# and GitHub's "not acquired by Runner" annotation.
 name: runner retry
 
 on:
