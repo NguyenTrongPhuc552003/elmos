@@ -48,6 +48,16 @@ SDK's release from a patched tree; `LOCALVERSION_AUTO` defaults to `y`.
 | R2 | getting started with the change | every row ok, G5-release included, on the three |
 | R3 | `go test ./...` and the other CI jobs | pass |
 
-## Results
+## Results (pull request #66)
 
-To be written after the runs.
+| Row | Result |
+|---|---|
+| R1 | holds: run 50496485284 (first commit, `861fcc8`): rows G1 to G5-run ok, G5-release FAIL on arm64, arm and riscv, each `got: Linux version 6.18.0-dirty` [F] |
+| R2 | holds: run 50498391739 (the change, `3f2ad76`): 9 of 9 rows ok on arm64, arm and riscv, each `got: Linux version 6.18.0` [F] |
+| R3 | holds: `go vet`, `go test`, the build and the quality gate pass on the change [F] |
+
+There is no unit test of `KernelBuilder`: the end-to-end row on the real
+patched tree for three architectures is the check. KDAL's
+`scripts/ci/kernel-prepare.sh` already says the old hand-made kernel
+release carried `-dirty` from ELMOS's macOS patch, the same cause seen
+from the other side.
