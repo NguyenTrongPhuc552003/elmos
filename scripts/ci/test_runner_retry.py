@@ -9,8 +9,14 @@ rr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rr)
 
 
-def job(name, conclusion, steps=0):
-    return {"name": name, "conclusion": conclusion,
+MISS = ["The job was not acquired by Runner of type hosted even after multiple attempts",
+        "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."]
+
+
+def job(name, conclusion, steps=0, annotations=None):
+    if annotations is None:
+        annotations = MISS if conclusion in ("cancelled", "failure") and not steps else []
+    return {"name": name, "conclusion": conclusion, "annotations": annotations,
             "steps": [{"name": f"step {i}", "conclusion": conclusion} for i in range(steps)]}
 
 
@@ -39,6 +45,10 @@ class Decide(unittest.TestCase):
     def test_a_mix_is_not(self):
         jobs = MACOS[:2] + [job("go / vet, test, build", "failure", 6)]
         self.assertTrue(rr.decide(jobs, 1, "failure").startswith("no: started and failed"))
+
+    def test_cancelled_by_a_person_is_not(self):
+        jobs = [job("first boot (macos-latest)", "cancelled", annotations=["The run was canceled by @someone."])]
+        self.assertTrue(rr.decide(jobs, 1, "cancelled").startswith("no: not a runner miss"))
 
     def test_only_the_first_attempt(self):
         self.assertTrue(rr.decide(MACOS, 2, "failure").startswith("no: attempt 2"))

@@ -21,8 +21,9 @@ on 2026-12-19, all three of the latest ones passed (`macos` run
 or `first boot` completes on `main`. `scripts/ci/runner-retry.py` reads the
 run's jobs and retries the failed jobs once (`gh run rerun --failed`) only
 when all of these hold: it is the run's first attempt, the run did not
-succeed, and every failed or cancelled job has no steps (it never started
-on a runner). A job that started and failed is never retried, so a real
+succeed, and every failed or cancelled job has no steps and carries
+GitHub's annotation "not acquired by Runner" (it never got a machine). A
+job a person cancelled has no steps either, but no such annotation. A job that started and failed is never retried, so a real
 failure stays red; a second capacity miss stays red too. The workflow has
 `actions: write` and nothing else.
 
@@ -30,7 +31,7 @@ failure stays red; a second capacity miss stays red too. The workflow has
 
 | Row | Check | Expected |
 | - | - | - |
-| Q1 | `scripts/ci/test_runner_retry.py` on job lists shaped like the API's (the three runs above, a real failure, a mix, a second attempt, a success) | retry only for the three runner misses on attempt 1 |
+| Q1 | `scripts/ci/test_runner_retry.py` on job lists shaped like the API's (the three runs above, a real failure, a mix, a second attempt, a success, a job cancelled by a person) | retry only for the three runner misses on attempt 1 |
 | Q2 | `runner-retry.yml` after the next `macos` run on `main` | the job runs and logs its decision ("nothing to retry" when the run passed): the trigger and the token work |
 | Q3 | the next runner miss on `main` | retried once, without a person; recorded when it happens |
 

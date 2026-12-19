@@ -29,7 +29,15 @@ jobs:
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" > jobs.json
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq .jobs > jobs0.json
+          # each failed job with its check run's annotation messages (job id = check run id)
+          echo '{}' > ann.json
+          for id in $(jq -r '.[] | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped") | .id' jobs0.json); do
+            gh api "$api/check-runs/$id/annotations" > a.json
+            jq --arg id "$id" --slurpfile a a.json '. + {($id): [$a[0][].message]}' ann.json > t.json && mv t.json ann.json
+          done
+          jq --slurpfile ann ann.json '[.[] | . + {annotations: ($ann[0][(.id | tostring)] // [])}]' jobs0.json > jobs.json
           decision=$(python3 scripts/ci/runner-retry.py jobs.json "$ATTEMPT" "$CONCLUSION")
           echo "run $RUN attempt $ATTEMPT ($CONCLUSION): $decision"
           if [ "$decision" = retry ]; then

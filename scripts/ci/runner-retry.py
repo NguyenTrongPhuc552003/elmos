@@ -8,14 +8,17 @@ JOBS_JSON is the run's jobs as the REST API lists them
 reply). Prints "retry" or "no: <why>" and exits 0 either way; the caller
 reruns the failed jobs on "retry" (docs/developer/ci-runner-retry-20261219.md).
 
-A job never started when it failed or was cancelled with no steps: the
-hosted runner pool did not give it a machine ("The job was not acquired
-by Runner of type hosted even after multiple attempts").
+A job never got a runner when it failed or was cancelled with no steps
+and its annotations say so ("The job was not acquired by Runner of type
+hosted even after multiple attempts"); a job cancelled by a person has no
+steps either but no such annotation, and is not retried. Each job may
+carry "annotations": the messages of its check run's annotations.
 """
 import json
 import sys
 
 BAD = ("failure", "cancelled", "timed_out", "startup_failure")
+NO_RUNNER = "not acquired by Runner"
 
 
 def decide(jobs, attempt, conclusion):
@@ -29,6 +32,9 @@ def decide(jobs, attempt, conclusion):
     started = [j["name"] for j in failed if j.get("steps")]
     if started:
         return "no: started and failed: " + ", ".join(started)
+    other = [j["name"] for j in failed if not any(NO_RUNNER in m for m in j.get("annotations", []))]
+    if other:
+        return "no: not a runner miss: " + ", ".join(other)
     return "retry"
 
 
