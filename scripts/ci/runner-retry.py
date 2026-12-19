@@ -23,7 +23,7 @@ NO_RUNNER = "not acquired by Runner"
 
 def decide(jobs, attempt, conclusion):
     if int(attempt) != 1:
-        return "no: attempt %s, only the first is retried" % attempt
+        return f"no: attempt {attempt}, only the first is retried"
     if conclusion == "success":
         return "no: the run passed"
     failed = [j for j in jobs if j.get("conclusion") in BAD]
