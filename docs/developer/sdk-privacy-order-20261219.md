@@ -20,4 +20,4 @@ upload stays and gets the same positive control.
 | Row | Check | Expected | Result |
 |---|---|---|---|
 | Z1 | the steps' order and conditions in `sdk.yml` (read) | probe, then publish, then the check | holds: steps "Visibility probe, before the SDK", "Publish", "Privacy check", in that order, same conditions (the job runs only on request or on a push to main touching `sdk/` or the workflow) [F] |
-| Z2 | the next SDK build (the merge of this change starts one) | probe refused, SDK published, anonymous fetch refused | open until that build |
+| Z2 | the next SDK build (the merge of this change starts one) | probe refused, SDK published, anonymous fetch refused | holds: run 50499550572 (push to main, `5fc614f`): "probe refused without credentials", "published linux-6.18-9", "anonymous fetch refused" [F] |
