@@ -1,0 +1,37 @@
+# One retry when a hosted runner never came (docs/developer/
+# ci-runner-retry-20261219.md): macOS arm64 jobs on main were cancelled
+# after 15 minutes without a machine five times in a week. Only a run on
+# main, on its first attempt, whose failed jobs all have no steps.
+name: runner retry
+
+on:
+  workflow_run:
+    workflows: [macos, getting started, first boot]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: retry a run whose jobs never got a runner
+    if: github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci
+      - name: Decide, and rerun the failed jobs once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" > jobs.json
+          decision=$(python3 scripts/ci/runner-retry.py jobs.json "$ATTEMPT" "$CONCLUSION")
+          echo "run $RUN attempt $ATTEMPT ($CONCLUSION): $decision"
+          if [ "$decision" = retry ]; then
+            gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
+          fi
