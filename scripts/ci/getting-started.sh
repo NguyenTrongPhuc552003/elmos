@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 # The getting-started path for one architecture, without prompts
 # (docs/developer/getting-started-ci.md): init, arch, kernel clone, config
-# and build, rootfs create, qemu run until "System ready.", and qemu debug
-# answering on its GDB port. Prints one "ROW name ok|FAIL" line per step
+# and build, rootfs create, qemu run until "System ready.", the kernel's
+# release (the SDK's), and qemu debug answering on its GDB port. Prints one "ROW name ok|FAIL" line per step
 # and stops at the first failure.
 #
 # Usage: scripts/ci/getting-started.sh ARCH [ELMOS]
@@ -80,6 +80,16 @@ PY
 	[ "$ok" = 1 ]
 }
 
+# the release of the kernel G3 built: the SDK's, so modules built against
+# the SDK load in it (EL-10, docs/developer/kernel-release-20261219.md)
+release() {
+	local want got
+	want="$(. sdk/versions.env && echo "$LINUX_VERSION").0"
+	got=$(grep -o "Linux version [^ ]*" "$logs/console-run.log" | head -1)
+	echo "want: Linux version $want; got: $got"
+	[ "$got" = "Linux version $want" ]
+}
+
 row G1-init "$elmos" init ci &&
 	row G1-arch "$elmos" arch "$arch" &&
 	row G2-clone "$elmos" kernel clone &&
@@ -87,4 +97,5 @@ row G1-init "$elmos" init ci &&
 	row G3-build "$elmos" kernel build &&
 	row G4-rootfs "$elmos" rootfs create &&
 	row G5-run boot &&
+	row G5-release release &&
 	row G6-debug gdb_stub

@@ -67,6 +67,11 @@ func (b *KernelBuilder) Build(ctx context.Context, opts BuildOptions) error {
 		fmt.Sprintf("ARCH=%s", b.cfg.Build.Arch),
 		"LLVM=1",
 		fmt.Sprintf("CROSS_COMPILE=%s", crossCompile),
+		// with CONFIG_LOCALVERSION_AUTO off (Configure), an empty
+		// LOCALVERSION keeps setlocalversion from adding "-dirty" to a
+		// patched tree: the release is the SDK's, so its modules load
+		// (EL-10, docs/developer/kernel-release-20261219.md)
+		"LOCALVERSION=",
 	}
 	args = append(args, opts.Targets...)
 
@@ -112,7 +117,36 @@ func (b *KernelBuilder) Configure(ctx context.Context, configType string) error 
 		}
 	}
 
+	// After the interactive editors the person's choice stands
+	if !interactiveConfig[configType] {
+		if err := b.releaseConfig(ctx); err != nil {
+			return fmt.Errorf("failed to set the kernel release options: %w", err)
+		}
+	}
+
 	return nil
+}
+
+// interactiveConfig lists the config types where the person edits .config.
+var interactiveConfig = map[string]bool{"menuconfig": true, "xconfig": true, "nconfig": true}
+
+// releaseConfig turns CONFIG_LOCALVERSION_AUTO off, so a tree patched by
+// ELMOS builds the release the SDK has (6.18.0, not 6.18.0-dirty) and
+// modules built against the SDK load in it (EL-10,
+// docs/developer/kernel-release-20261219.md).
+func (b *KernelBuilder) releaseConfig(ctx context.Context) error {
+	scriptPath := filepath.Join(b.cfg.Paths.KernelDir, "scripts", "config")
+	configFile := filepath.Join(b.cfg.Paths.KernelDir, ".config")
+	if err := b.exec.Run(ctx, scriptPath, "--file", configFile, "--disable", "CONFIG_LOCALVERSION_AUTO"); err != nil {
+		return fmt.Errorf("scripts/config failed: %w", err)
+	}
+	args := []string{
+		"-C", b.cfg.Paths.KernelDir,
+		fmt.Sprintf("ARCH=%s", b.cfg.Build.Arch),
+		"LLVM=1",
+		"olddefconfig",
+	}
+	return b.exec.RunWithEnv(ctx, b.ctx.GetMakeEnv(), "make", args...)
 }
 
 // forceGraphicsConfig forces graphics-related options to be built-in for QEMU GUI.
