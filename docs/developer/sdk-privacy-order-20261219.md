@@ -19,5 +19,5 @@ upload stays and gets the same positive control.
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| Z1 | the steps' order and conditions in `sdk.yml` (read) | probe, then publish, then the check | to be written |
-| Z2 | the next SDK build (on demand) | probe refused, SDK published, anonymous fetch refused | open until that build |
+| Z1 | the steps' order and conditions in `sdk.yml` (read) | probe, then publish, then the check | holds: steps "Visibility probe, before the SDK", "Publish", "Privacy check", in that order, same conditions (the job runs only on request or on a push to main touching `sdk/` or the workflow) [F] |
+| Z2 | the next SDK build (the merge of this change starts one) | probe refused, SDK published, anonymous fetch refused | open until that build |

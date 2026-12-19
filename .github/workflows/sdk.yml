@@ -124,6 +124,26 @@ jobs:
           json.dump(m, open(f"{out}/manifest.json", "w"), indent=1)
           EOF
           cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      # A package this public repository's workflow creates is public until
+      # the owner makes it private: push nothing private before an anonymous
+      # fetch of a harmless probe is refused (EL-14; as HAVEN's board kit)
+      - name: Visibility probe, before the SDK
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          mkdir -p probe && echo "visibility probe: nothing private" > probe/probe.txt
+          (cd probe && oras push "$PACKAGE:visibility-probe" --artifact-type application/vnd.elmos.probe.v1 \
+            --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" probe.txt)
+          oras manifest fetch "$PACKAGE:visibility-probe" > /dev/null
+          oras logout ghcr.io
+          if out=$(oras manifest fetch "$PACKAGE:visibility-probe" 2>&1); then
+            echo "FAIL: $PACKAGE is public; the SDK is not pushed until the owner makes it private" >&2
+            exit 1
+          fi
+          if ! printf '%s' "$out" | grep -qiE '401|403|404|unauthorized|denied|not found'; then
+            echo "FAIL: the anonymous fetch failed for another reason, so privacy is not shown: $out" >&2
+            exit 1
+          fi
+          echo "probe refused without credentials: the package is private"
       - name: Publish (private GHCR package)
         run: |
           . sdk/versions.env
@@ -147,8 +167,12 @@ jobs:
         run: |
           . sdk/versions.env
           oras logout ghcr.io
-          if oras manifest fetch "$PACKAGE:linux-${LINUX_VERSION}-${GITHUB_RUN_NUMBER}" > /dev/null 2>&1; then
+          if out=$(oras manifest fetch "$PACKAGE:linux-${LINUX_VERSION}-${GITHUB_RUN_NUMBER}" 2>&1); then
             echo "the package can be fetched without credentials: it is public" >&2
+            exit 1
+          fi
+          if ! printf '%s' "$out" | grep -qiE '401|403|404|unauthorized|denied|not found'; then
+            echo "the anonymous fetch failed for another reason, so privacy is not shown: $out" >&2
             exit 1
           fi
           echo "anonymous fetch refused, as expected"
