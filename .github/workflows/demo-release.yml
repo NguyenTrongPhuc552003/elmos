@@ -154,11 +154,23 @@ jobs:
           qemu-system-aarch64 -M virt,dumpdtb=build/virt.dtb -cpu cortex-a72 -smp 2 -m 1G -nographic -nic none
           cp build/virt.dtb dist/virt-kdal.dtb
           for p in kaslr-seed rng-seed; do fdtget dist/virt-kdal.dtb /chosen "$p" >/dev/null 2>&1 && fdtput -d dist/virt-kdal.dtb /chosen "$p"; done
-          fdtput -c dist/virt-kdal.dtb /kdal-gpio@9030000
-          fdtput -t s dist/virt-kdal.dtb /kdal-gpio@9030000 compatible "kdal,device"
-          fdtput -t x dist/virt-kdal.dtb /kdal-gpio@9030000 reg 0 9030000 0 1000
-          fdtput -t x dist/virt-kdal.dtb /kdal-gpio@9030000 interrupts 0 7 4
-          dtc -q -I dtb -O dts dist/virt-kdal.dtb | sed -n '/kdal-gpio@9030000/,/};/p'
+          # KDAL's test device, from the one file that names it, at the
+          # pinned KDAL (XC-18, KDAL docs/qemu-test-device-20261219.md)
+          python3 - kdal/scripts/ci/qemu-test-device.json > build/kdal-node.env <<'EOF'
+          import json, sys
+          t = json.load(open(sys.argv[1]))
+          assert t["schema"] == "kdal-qemu-test-device/1", t["schema"]
+          print(f"NODE=/{t['node']}")
+          print(f"COMPAT={t['compatible']}")
+          print(f"REG='0 {int(t['base'], 16):x} 0 {int(t['size'], 16):x}'")
+          print(f"IRQ='0 {t['spi']:x} {t['flags']:x}'")
+          EOF
+          . build/kdal-node.env
+          fdtput -c dist/virt-kdal.dtb "$NODE"
+          fdtput -t s dist/virt-kdal.dtb "$NODE" compatible "$COMPAT"
+          fdtput -t x dist/virt-kdal.dtb "$NODE" reg $REG
+          fdtput -t x dist/virt-kdal.dtb "$NODE" interrupts $IRQ
+          dtc -q -I dtb -O dts dist/virt-kdal.dtb | sed -n "\#${NODE#/}#,/};/p"
           {
             echo "elmos Linux demo, release $TAG (built by CI, run $GITHUB_RUN_ID, elmos $GITHUB_SHA)"
             echo "Pins from haven $HAVEN_COMMIT (ecosystem.lock.json): SDK $SDK_TAG_NAME ($SDK_DIGEST), KDAL $KDAL_COMMIT, QEMU $QEMU_PIN"
