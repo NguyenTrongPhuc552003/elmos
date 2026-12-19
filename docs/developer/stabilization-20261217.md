@@ -38,9 +38,9 @@ later. **[F]** observed, **[I]** inference, **[P]** proposal.
 | Row | Result |
 | - | - |
 | X1 | holds: the debug-argument tests pass with `tcp:127.0.0.1:1235`, `hostfwd=tcp:127.0.0.1:2222-:22` and `nokaslr` only in debug [F] |
-| X2 | holds: `Load` returns the parse error; `main` prints it and exits 1 [F] |
+| X2 | holds in part: `Load` returns the parse error, shown by the unit test [F]; that `main` prints it and exits 1 is read in the code, not run (2026-12-19: Go 1.24 here cannot fetch the 1.26 toolchain the module needs) [I] |
 | X3 | holds: the saved file names no derived path, and they reload as not explicit [F] |
 | X4 | holds: the default is 1 to 8 [F] |
 | X5 | holds after one round: the doctor tests ran on runners missing required tools, so doctor now failed there as S7 intends; they accept exactly that error (and fail if doctor exits 0 while reporting a missing tool); the quality gate asked for QEMU's error after a signal to be used, not dropped. Every CI job then passed [F] |
-| X6 | the getting-started run on this branch (50074218233) was still queued for a macOS runner at merge; its result is added when it ends |
+| X6 | holds: the branch's run (50074218233) never got a macOS runner (cancelled after 15 minutes, no steps). Run again from `main` after the merge (2026-12-19, run 50464055888, `a33d5c4`): rows G1 to G6 ok on arm64, arm and riscv; G6 connects to the GDB stub on 127.0.0.1:1234 [F] |
 | X7 | read in the workflow; runs with the next SDK build |
