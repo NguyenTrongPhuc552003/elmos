@@ -73,6 +73,13 @@ func (m *ModuleBuilder) buildModule(ctx context.Context, mod ModuleInfo) error {
 		return fmt.Errorf("failed to configure toolchain environment: %w", err)
 	}
 
+	if err := kbuildPath("kernel directory", m.cfg.Paths.KernelDir); err != nil {
+		return err
+	}
+	if err := kbuildPath("module directory", mod.Path); err != nil {
+		return err
+	}
+
 	args := []string{
 		"-C", m.cfg.Paths.KernelDir,
 		fmt.Sprintf("M=%s", mod.Path),

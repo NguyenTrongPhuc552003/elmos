@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/NguyenTrongPhuc552003/elmos/core/domain/emulator"
 )
 
 const (
@@ -278,12 +280,12 @@ func linuxArgs(dir, goos string) []string {
 		"-M", "virt", "-cpu", "cortex-a72", "-smp", "2", "-m", "1G",
 		"-nographic",
 		"-kernel", filepath.Join(dir, "Image"),
-		"-drive", "file=" + filepath.Join(dir, "rootfs.ext4") + ",format=raw,if=virtio",
+		"-drive", "file=" + emulator.OptionValue(filepath.Join(dir, "rootfs.ext4")) + ",format=raw,if=virtio",
 		"-snapshot",
 	}
 	if ModulesShared(goos) {
 		args = append(args,
-			"-fsdev", "local,id=moddev,path="+filepath.Join(dir, "modules")+",security_model=none,readonly=on",
+			"-fsdev", "local,id=moddev,path="+emulator.OptionValue(filepath.Join(dir, "modules"))+",security_model=none,readonly=on",
 			"-device", "virtio-9p-pci,fsdev=moddev,mount_tag=modules_mount")
 	}
 	args = append(args,

@@ -152,3 +152,21 @@ func TestFindGDBOnPathThenInElmosToolchains(t *testing.T) {
 		t.Fatalf("PATH first: got %q, %v", p, err)
 	}
 }
+
+// P1 of docs/developer/paths-20261219.md: commas doubled inside option
+// strings, spaces kept.
+func TestPathsWithCommasInOptions(t *testing.T) {
+	q, a := runner("arm64", 1234)
+	q.cfg.Paths.DiskImage = "/w/a,b c/rootfs.img"
+	q.cfg.Paths.ModulesDir = "/w/a,b c/modules"
+	args := q.buildArgs(a, "/w/Image", RunOptions{})
+	if got := value(args, "-drive"); got != "file=/w/a,,b c/rootfs.img,format=raw,if=virtio" {
+		t.Errorf("-drive %q", got)
+	}
+	if got := value(args, "-fsdev"); got != "local,id=moddev,path=/w/a,,b c/modules,security_model=none" {
+		t.Errorf("-fsdev %q", got)
+	}
+	if OptionValue("a,b,,c") != "a,,b,,,,c" || OptionValue("plain") != "plain" {
+		t.Error("OptionValue")
+	}
+}
