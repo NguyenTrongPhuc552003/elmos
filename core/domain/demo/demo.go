@@ -29,8 +29,8 @@ const (
 	// that kernel.
 	LinuxTag = "demo-linux-v6.18-2"
 	// HavenTag and HavenBundle name the HAVEN try bundle release.
-	HavenTag    = "try-20261219.2"
-	HavenBundle = "haven-try-v0.6.0-869-gf8a9227.tar.gz"
+	HavenTag    = "try-20261220.1"
+	HavenBundle = "haven-try-v0.6.0-899-ga6bfcd5.tar.gz"
 )
 
 // Fetcher downloads release assets into a cache directory.
