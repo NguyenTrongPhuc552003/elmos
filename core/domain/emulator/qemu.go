@@ -150,14 +150,14 @@ func (q *QEMURunner) buildArgs(archCfg *elconfig.ArchConfig, kernelImage string,
 
 	// Disk and networking
 	args = append(args,
-		"-drive", fmt.Sprintf("file=%s,format=raw,if=virtio", q.cfg.Paths.DiskImage),
+		"-drive", fmt.Sprintf("file=%s,format=raw,if=virtio", OptionValue(q.cfg.Paths.DiskImage)),
 		"-device", "virtio-net-device,netdev=net0",
 		"-netdev", fmt.Sprintf("user,id=net0,hostfwd=tcp:127.0.0.1:%d-:22", q.cfg.QEMU.SSHPort),
 	)
 
 	// 9p share for modules
 	args = append(args,
-		"-fsdev", fmt.Sprintf("local,id=moddev,path=%s,security_model=none", q.cfg.Paths.ModulesDir),
+		"-fsdev", fmt.Sprintf("local,id=moddev,path=%s,security_model=none", OptionValue(q.cfg.Paths.ModulesDir)),
 		"-device", "virtio-9p-pci,fsdev=moddev,mount_tag=modules_mount",
 	)
 

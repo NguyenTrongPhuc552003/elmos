@@ -154,3 +154,21 @@ func TestLinuxArgsWithoutNinePOnWindows(t *testing.T) {
 		t.Fatal("ModulesShared per host")
 	}
 }
+
+// A comma in the cache path is doubled inside QEMU's option strings; a
+// space stays as it is (P1 of docs/developer/paths-20261219.md).
+func TestLinuxArgsEscapeCommas(t *testing.T) {
+	c := filepath.Join(string(os.PathSeparator), "w", "a,b c")
+	esc := filepath.Join(string(os.PathSeparator), "w", "a,,b c")
+	args := linuxArgs(c, "linux")
+	joined := strings.Join(args, "\n")
+	for _, want := range []string{"file=" + filepath.Join(esc, "rootfs.ext4") + ",format=raw",
+		"path=" + filepath.Join(esc, "modules") + ",security_model=none"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args lack %q:\n%s", want, joined)
+		}
+	}
+	if !strings.Contains(joined, "-kernel\n"+filepath.Join(c, "Image")) {
+		t.Fatalf("-kernel is its own argument and keeps the path as it is:\n%s", joined)
+	}
+}
