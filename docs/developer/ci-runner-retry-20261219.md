@@ -40,5 +40,5 @@ failure stays red; a second capacity miss stays red too. The workflow has
 | Row | Result |
 | - | - |
 | Q1 | holds: 6 tests pass in CI and locally [F]. The workflow's own commands, run by hand against real runs, decide "retry" for ELMOS's miss (macos 50272273083, attempt 1), "no" for its second attempt, and "no: started and failed" for three real failures (kdal 44885116332, elmos 50074227619, haven 50460355374) [F] |
-| Q2 | after merge: the first `macos` run on `main` |
+| Q2 | holds: `macos` run 50464950365 on `main` (passed) triggered `runner retry`, which skipped itself as the run passed (50464976972, 50465095570) [F] |
 | Q3 | open until the next runner miss |
