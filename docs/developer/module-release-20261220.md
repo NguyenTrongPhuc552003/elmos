@@ -22,6 +22,6 @@ module's vermagic.
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| V1 | getting started with only the G7-module row (first commit) | G7-module FAIL on arm64, arm and riscv: vermagic `6.18.0-dirty` [P] | |
-| V2 | getting started with the change | G1 to G7 ok on all three: vermagic `6.18.0` | |
-| V3 | CI (tests on Ubuntu and Windows, gate) | pass | |
+| V1 | getting started with only the G7-module row (first commit) | G7-module FAIL on arm64, arm and riscv: vermagic `6.18.0-dirty` [P] | holds: run 50650485688 (`14549d9`), G1 to G6 ok, G7-module FAIL on all three, `got: vermagic 6.18.0-dirty` [F] |
+| V2 | getting started with the change | G1 to G7 ok on all three: vermagic `6.18.0` | holds: run 50654027227 (`a686087`), all rows ok on arm64, arm and riscv, `got: vermagic 6.18.0` [F] |
+| V3 | CI (tests on Ubuntu and Windows, gate) | pass | holds: run 50654027217, with `TestKernelTreeArgsKeepTheRelease` [F] |
