@@ -65,18 +65,12 @@ func (b *KernelBuilder) Build(ctx context.Context, opts BuildOptions) error {
 	}
 
 	// Build make arguments
-	args := []string{
-		"-C", b.cfg.Paths.KernelDir,
+	args := kernelTreeArgs(b.cfg.Paths.KernelDir,
 		fmt.Sprintf("-j%d", jobs),
 		fmt.Sprintf("ARCH=%s", b.cfg.Build.Arch),
 		"LLVM=1",
 		fmt.Sprintf("CROSS_COMPILE=%s", crossCompile),
-		// with CONFIG_LOCALVERSION_AUTO off (Configure), an empty
-		// LOCALVERSION keeps setlocalversion from adding "-dirty" to a
-		// patched tree: the release is the SDK's, so its modules load
-		// (EL-10, docs/developer/kernel-release-20261219.md)
-		"LOCALVERSION=",
-	}
+	)
 	args = append(args, opts.Targets...)
 
 	return b.exec.RunWithEnv(ctx, env, "make", args...)
