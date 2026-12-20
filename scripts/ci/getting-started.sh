@@ -90,6 +90,20 @@ release() {
 	[ "$got" = "Linux version $want" ]
 }
 
+# a module built after `elmos module header` carries the SDK kernel's
+# release (R2-E1, docs/developer/module-release-20261220.md)
+module_release() {
+	local want got ko
+	want="$(. sdk/versions.env && echo "$LINUX_VERSION").0"
+	"$elmos" module new g7release && "$elmos" module header &&
+		"$elmos" module build g7release || return 1
+	ko=$(find . -name g7release.ko -not -path "./$logs/*" | head -1)
+	[ -n "$ko" ] || { echo "no g7release.ko"; return 1; }
+	got=$(strings "$ko" | sed -n 's/^vermagic=\([^ ]*\).*/\1/p' | head -1)
+	echo "want: vermagic $want; got: vermagic $got ($ko)"
+	[ "$got" = "$want" ]
+}
+
 row G1-init "$elmos" init ci &&
 	row G1-arch "$elmos" arch "$arch" &&
 	row G2-clone "$elmos" kernel clone &&
@@ -98,4 +112,5 @@ row G1-init "$elmos" init ci &&
 	row G4-rootfs "$elmos" rootfs create &&
 	row G5-run boot &&
 	row G5-release release &&
-	row G6-debug gdb_stub
+	row G6-debug gdb_stub &&
+	row G7-module module_release
