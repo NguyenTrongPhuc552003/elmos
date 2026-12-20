@@ -80,14 +80,13 @@ func (m *ModuleBuilder) buildModule(ctx context.Context, mod ModuleInfo) error {
 		return err
 	}
 
-	args := []string{
-		"-C", m.cfg.Paths.KernelDir,
+	args := kernelTreeArgs(m.cfg.Paths.KernelDir,
 		fmt.Sprintf("M=%s", mod.Path),
 		fmt.Sprintf("ARCH=%s", m.cfg.Build.Arch),
 		"LLVM=1",
 		fmt.Sprintf("CROSS_COMPILE=%s", crossCompile),
 		"modules",
-	}
+	)
 
 	return m.exec.RunWithEnv(ctx, env, "make", args...)
 }
@@ -205,14 +204,14 @@ func (m *ModuleBuilder) PrepareHeaders(ctx context.Context) error {
 		return fmt.Errorf("failed to configure toolchain environment: %w", err)
 	}
 
-	args := []string{
-		"-C", m.cfg.Paths.KernelDir,
+	// modules_prepare writes include/config/kernel.release again (R2-E1)
+	args := kernelTreeArgs(m.cfg.Paths.KernelDir,
 		fmt.Sprintf("-j%d", m.cfg.Build.Jobs),
 		fmt.Sprintf("ARCH=%s", m.cfg.Build.Arch),
 		"LLVM=1",
 		fmt.Sprintf("CROSS_COMPILE=%s", crossCompile),
 		"modules_prepare",
-	}
+	)
 
 	return m.exec.RunWithEnv(ctx, env, "make", args...)
 }
