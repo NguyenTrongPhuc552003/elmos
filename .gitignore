@@ -44,3 +44,6 @@ examples/apps/*/[!.]*
 coverage.out
 coverage.html
 .env
+
+# Python bytecode (R2-X3)
+__pycache__/

@@ -143,7 +143,7 @@ jobs:
             echo "FAIL: the anonymous fetch failed for another reason, so privacy is not shown: $out" >&2
             exit 1
           fi
-          echo "probe refused without credentials: the package is private"
+          echo "probe refused without credentials: the package is private ($(printf '%s' "$out" | tail -1))"
       - name: Publish (private GHCR package)
         run: |
           . sdk/versions.env
@@ -175,4 +175,4 @@ jobs:
             echo "the anonymous fetch failed for another reason, so privacy is not shown: $out" >&2
             exit 1
           fi
-          echo "anonymous fetch refused, as expected"
+          echo "anonymous fetch refused, as expected ($(printf '%s' "$out" | tail -1))"
