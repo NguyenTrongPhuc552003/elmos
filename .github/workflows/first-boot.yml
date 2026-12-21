@@ -40,7 +40,7 @@ jobs:
       - name: Cold and warm first boot
         shell: bash
         run: |
-          qemu-system-aarch64 --version | head -1
+          qemu-system-aarch64 --version | sed -n 1p
           echo "| Run | Ready | Seconds to Booting | Seconds to System ready. | Reason |" >> "$GITHUB_STEP_SUMMARY"
           echo "| - | - | - | - | - |" >> "$GITHUB_STEP_SUMMARY"
           bin=build/elmos py=python3
