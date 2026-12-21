@@ -27,6 +27,6 @@ machines). `sdk.yml` wrote `${{ secrets.GITHUB_TOKEN }}` into its scripts;
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| T1 | read: no step that runs KDAL's code (`kernel-prepare.sh`, `make M=kdal`) has `GH_TOKEN` or a persisted token | none | |
+| T1 | read: no step that runs KDAL's code (`kernel-prepare.sh`, `make M=kdal`) has `GH_TOKEN` or a persisted token | none | holds: the token is in five steps, none of which runs KDAL's code: the tag check, the SDK pull (`oras login`, logged out by the step's trap before the KDAL build), the draft, the macOS download of the draft's assets (split from the boot in this pull request) and the results write; every checkout has `persist-credentials: false` [S] |
 | T2 | the pull request's CI | passes | |
 | T3 | the next demo release or SDK run (they publish, so not dispatched for this) | passes; checked when it runs | |

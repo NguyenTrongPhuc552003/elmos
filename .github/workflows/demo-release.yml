@@ -264,7 +264,7 @@ jobs:
           go-version-file: go.mod
       - name: QEMU
         run: brew install qemu
-      - id: t
+      - name: The draft's assets (the only step with the token)
         env:
           GH_TOKEN: ${{ github.token }}
           ID: ${{ needs.build.outputs.id }}
@@ -274,6 +274,10 @@ jobs:
             while read -r aid name; do
               gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$aid" > "draft/$name"
             done
+      # the boot runs the draft (kdal.ko and KDAL's init, built from KDAL's
+      # code) with no token in its environment (A3-E3)
+      - id: t
+        run: |
           (cd draft && shasum -a 256 -c SHA256SUMS)
           echo "qemu=$(qemu-system-aarch64 --version | sed -n 1p | sed 's/.*version \([0-9.]*\).*/\1/')" >> "$GITHUB_OUTPUT"
           go run ./sdk/demoboot draft 300 | tee boot.log | tail -5
