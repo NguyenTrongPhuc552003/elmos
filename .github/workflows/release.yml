@@ -22,6 +22,9 @@ jobs:
   build:
     name: build the binaries and the draft
     runs-on: ubuntu-24.04
+    defaults:  # pipefail (A3-X1)
+      run:
+        shell: bash
     permissions:
       contents: write
     outputs:
@@ -86,7 +89,7 @@ jobs:
           id=
           for _ in $(seq 10); do
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | head -1)
+              -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | sed -n 1p)
             [ -n "$id" ] && break
             sleep 3
           done
@@ -132,6 +135,9 @@ jobs:
     needs: [build, smoke]
     if: always() && needs.build.result == 'success'
     runs-on: ubuntu-24.04
+    defaults:  # pipefail (A3-X1)
+      run:
+        shell: bash
     permissions:
       contents: write
     steps:
