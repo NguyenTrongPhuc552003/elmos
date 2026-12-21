@@ -123,6 +123,22 @@ func parseSums(path string) (map[string]string, []string, error) {
 	return sums, order, sc.Err()
 }
 
+// checkPinned refuses a SHA256SUMS whose own hash is not pin and removes
+// it from the cache (A3-E2).
+func checkPinned(sumsPath, repo, tag, pin string) error {
+	got, err := fileSHA256(sumsPath)
+	if err != nil {
+		return err
+	}
+	if got == pin {
+		return nil
+	}
+	if rmErr := os.Remove(sumsPath); rmErr != nil && !os.IsNotExist(rmErr) {
+		return fmt.Errorf("%s %s: SHA256SUMS not pinned, and not removed: %w", repo, tag, rmErr)
+	}
+	return fmt.Errorf("%s %s: SHA256SUMS has sha256 %s; this elmos is pinned to %s", repo, tag, got, pin)
+}
+
 // Release downloads every file listed in the release's SHA256SUMS (kept
 // if already cached with the right hash) and returns the directory.
 // Without network it uses the cache, still checked against the cached
@@ -146,11 +162,8 @@ func (f *Fetcher) Release(ctx context.Context, repo, tag, pin string) (string, e
 			return "", getErr
 		}
 	}
-	if got, err := fileSHA256(sumsPath); err != nil {
+	if err := checkPinned(sumsPath, repo, tag, pin); err != nil {
 		return "", err
-	} else if got != pin {
-		os.Remove(sumsPath)
-		return "", fmt.Errorf("%s %s: SHA256SUMS has sha256 %s; this elmos is pinned to %s", repo, tag, got, pin)
 	}
 	sums, order, err := parseSums(sumsPath)
 	if err != nil {
