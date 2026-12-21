@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/NguyenTrongPhuc552003/elmos/core/domain/emulator"
 )
@@ -31,6 +32,13 @@ const (
 	// HavenTag and HavenBundle name the HAVEN try bundle release.
 	HavenTag    = "try-20261220.1"
 	HavenBundle = "haven-try-v0.6.0-899-ga6bfcd5.tar.gz"
+
+	// LinuxSums and HavenSums are the SHA-256 of each pinned release's
+	// SHA256SUMS: a release whose list differs is refused, so the files are
+	// the ones this binary was built to run, not only intact (A3-E2,
+	// docs/developer/demo-pins-20261221.md). Moving a tag moves its pin.
+	LinuxSums = "01e01d948f221c85dae8888b6dd9417f9d82291e0f3b27da6768e6dfd42333b5"
+	HavenSums = "2762edc443c2e7f4882262a59201e8ceb16c9a4557f9728fad8fbbe85f72e3f3"
 )
 
 // Fetcher downloads release assets into a cache directory.
@@ -43,7 +51,8 @@ type Fetcher struct {
 
 // NewFetcher returns a Fetcher caching under dir.
 func NewFetcher(dir string) *Fetcher {
-	return &Fetcher{Client: http.DefaultClient, CacheDir: dir, Base: ReleaseBase}
+	// a stalled download ends instead of hanging (A3-E2)
+	return &Fetcher{Client: &http.Client{Timeout: 30 * time.Minute}, CacheDir: dir, Base: ReleaseBase}
 }
 
 func (f *Fetcher) get(ctx context.Context, url, dst string) error {
@@ -114,11 +123,27 @@ func parseSums(path string) (map[string]string, []string, error) {
 	return sums, order, sc.Err()
 }
 
+// checkPinned refuses a SHA256SUMS whose own hash is not pin and removes
+// it from the cache (A3-E2).
+func checkPinned(sumsPath, repo, tag, pin string) error {
+	got, err := fileSHA256(sumsPath)
+	if err != nil {
+		return err
+	}
+	if got == pin {
+		return nil
+	}
+	if rmErr := os.Remove(sumsPath); rmErr != nil && !os.IsNotExist(rmErr) {
+		return fmt.Errorf("%s %s: SHA256SUMS not pinned, and not removed: %w", repo, tag, rmErr)
+	}
+	return fmt.Errorf("%s %s: SHA256SUMS has sha256 %s; this elmos is pinned to %s", repo, tag, got, pin)
+}
+
 // Release downloads every file listed in the release's SHA256SUMS (kept
 // if already cached with the right hash) and returns the directory.
 // Without network it uses the cache, still checked against the cached
-// SHA256SUMS.
-func (f *Fetcher) Release(ctx context.Context, repo, tag string) (string, error) {
+// SHA256SUMS. The SHA256SUMS itself must hash to pin.
+func (f *Fetcher) Release(ctx context.Context, repo, tag, pin string) (string, error) {
 	dir := filepath.Join(f.CacheDir, repo, tag)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
@@ -136,6 +161,9 @@ func (f *Fetcher) Release(ctx context.Context, repo, tag string) (string, error)
 		if _, statErr := os.Stat(sumsPath); statErr != nil {
 			return "", getErr
 		}
+	}
+	if err := checkPinned(sumsPath, repo, tag, pin); err != nil {
+		return "", err
 	}
 	sums, order, err := parseSums(sumsPath)
 	if err != nil {

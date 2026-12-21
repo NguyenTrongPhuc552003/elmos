@@ -51,7 +51,7 @@ for the HAVEN demo).
 				return err
 			}
 			ctx.Printer.Step("Fetching %s (cached after the first run)...", demo.LinuxTag)
-			dir, err := f.Release(c.Context(), "elmos", demo.LinuxTag)
+			dir, err := f.Release(c.Context(), "elmos", demo.LinuxTag, demo.LinuxSums)
 			if err != nil {
 				return err
 			}
@@ -75,7 +75,7 @@ for the HAVEN demo).
 				return err
 			}
 			ctx.Printer.Step("Fetching HAVEN %s (cached after the first run)...", demo.HavenTag)
-			dir, err := f.Release(c.Context(), "haven", demo.HavenTag)
+			dir, err := f.Release(c.Context(), "haven", demo.HavenTag, demo.HavenSums)
 			if err != nil {
 				return err
 			}
