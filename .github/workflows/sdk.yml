@@ -36,10 +36,12 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: oras-project/setup-oras@v2
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2 (A3-E14)
       - name: Tools
         run: |
           scripts/ci/apt-install.sh clang lld llvm flex bison bc \
@@ -135,8 +137,11 @@ jobs:
       # the owner makes it private: push nothing private before an anonymous
       # fetch of a harmless probe is refused (EL-14; as HAVEN's board kit)
       - name: Visibility probe, before the SDK
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "$TOKEN" | oras login ghcr.io -u "$ACTOR" --password-stdin
           mkdir -p probe && echo "visibility probe: nothing private" > probe/probe.txt
           (cd probe && oras push "$PACKAGE:visibility-probe" --artifact-type application/vnd.elmos.probe.v1 \
             --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" probe.txt)
@@ -152,9 +157,12 @@ jobs:
           fi
           echo "probe refused without credentials: the package is private ($(printf '%s' "$out" | tail -1))"
       - name: Publish (private GHCR package)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
         run: |
           . sdk/versions.env
-          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "$TOKEN" | oras login ghcr.io -u "$ACTOR" --password-stdin
           TAG="linux-${LINUX_VERSION}-${GITHUB_RUN_NUMBER}"
           # a re-run keeps its run number: never push over a published
           # build that HAVEN or KDAL may pin (S8)

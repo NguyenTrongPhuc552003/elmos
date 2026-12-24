@@ -41,14 +41,23 @@ jobs:
       id: ${{ steps.draft.outputs.id }}
       seconds: ${{ steps.boot.outputs.seconds }}
       qemu: ${{ steps.tools.outputs.qemu }}
+    # the write token goes only to the steps that use it, and no checkout
+    # keeps it in .git/config: this job runs KDAL's code (A3-E3,
+    # docs/developer/demo-release-token-20261221.md)
     env:
       TAG: ${{ inputs.tag }}
-      GH_TOKEN: ${{ github.token }}
+      HAVEN_REF: ${{ inputs.haven_ref }}
     steps:
       - uses: actions/checkout@v7
-      - name: The tag is new
+        with:
+          persist-credentials: false
+      - name: The tag is new; the haven ref is main, a tag or a commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$TAG" =~ ^demo-linux-v6\.18-[0-9]+$ ]] || { echo "FAIL: '$TAG' is not demo-linux-v6.18-N"; exit 1; }
+          [[ "$HAVEN_REF" =~ ^(main|v[0-9]+\.[0-9]+\.[0-9]+|try-[0-9]{8}\.[0-9]+|[0-9a-f]{40})$ ]] ||
+            { echo "FAIL: haven_ref '$HAVEN_REF' is not main, a vX.Y.Z or try tag, or a full commit"; exit 1; }
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
             echo "FAIL: the Git tag $TAG exists"; exit 1
           fi
@@ -60,6 +69,7 @@ jobs:
           repository: NguyenTrongPhuc552003/haven
           ref: ${{ inputs.haven_ref }}
           path: haven
+          persist-credentials: false
       - name: Pins from haven's ecosystem.lock.json (D1)
         id: pins
         run: |
@@ -74,6 +84,8 @@ jobs:
           print(f"sdk_digest={s['digest']}")
           print(f"elmos_commit={s['elmos_commit']}")
           print(f"sdk_run={s['run']}")
+          # only KDAL's own repository runs in this job (A3-E3)
+          assert d["kdal"]["repository"] == "NguyenTrongPhuc552003/kdal", d["kdal"]["repository"]
           print(f"kdal_repository={d['kdal']['repository']}")
           print(f"kdal_commit={d['kdal']['commit']}")
           print(f"qemu={d['ci']['qemu']}")
@@ -83,7 +95,8 @@ jobs:
           repository: ${{ steps.pins.outputs.kdal_repository }}
           ref: ${{ steps.pins.outputs.kdal_commit }}
           path: kdal
-      - uses: oras-project/setup-oras@v2
+          persist-credentials: false
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2 (A3-E14)
       - name: Tools; QEMU is the pinned version
         id: tools
         env:
@@ -215,6 +228,8 @@ jobs:
         run: python3 sdk/check-public-assets.py dist build/notes.md
       - name: Draft pre-release (D6)
         id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$TAG" dist/* --draft --prerelease --target "$GITHUB_SHA" \
             --title "ELMOS Linux demo $TAG [untested]" --notes-file build/notes.md
@@ -242,12 +257,14 @@ jobs:
       seconds: ${{ steps.t.outputs.seconds }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: QEMU
         run: brew install qemu
-      - id: t
+      - name: The draft's assets (the only step with the token)
         env:
           GH_TOKEN: ${{ github.token }}
           ID: ${{ needs.build.outputs.id }}
@@ -257,6 +274,10 @@ jobs:
             while read -r aid name; do
               gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$aid" > "draft/$name"
             done
+      # the boot runs the draft (kdal.ko and KDAL's init, built from KDAL's
+      # code) with no token in its environment (A3-E3)
+      - id: t
+        run: |
           (cd draft && shasum -a 256 -c SHA256SUMS)
           echo "qemu=$(qemu-system-aarch64 --version | sed -n 1p | sed 's/.*version \([0-9.]*\).*/\1/')" >> "$GITHUB_OUTPUT"
           go run ./sdk/demoboot draft 300 | tee boot.log | tail -5
