@@ -190,7 +190,7 @@ func (m Model) handleEnterKey() (tea.Model, tea.Cmd) {
 	if item.Interactive {
 		m.logLines = append(m.logLines, lipgloss.NewStyle().Foreground(cyan).Render("  ▶ "+item.Command))
 		m.refreshViewport()
-		c := exec.Command(m.execPath, item.Args...)
+		c := m.command(item.Args...)
 		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 		return m, tea.ExecProcess(c, func(err error) tea.Msg {
 			return CommandDoneMsg{Action: item.Action, Err: err}
@@ -254,10 +254,18 @@ func (m Model) handleInputMode(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.logLines = append(m.logLines, lipgloss.NewStyle().Foreground(cyan).Render("  ▶ "+cmdStr))
 			m.refreshViewport()
 
+			// An input that gives no command (a reset not confirmed) runs
+			// nothing: bare elmos would only print its help (A3-E8)
+			if len(m.actionToArgs(m.inputAction, value)) == 0 {
+				m.logLines = append(m.logLines, lipgloss.NewStyle().Foreground(cyan).Render("  ▶ cancelled"))
+				m.refreshViewport()
+				return m, nil
+			}
+
 			// Check if the resulting command is interactive
 			if m.isInteractiveCommand(m.inputAction, value) {
 				args := m.actionToArgs(m.inputAction, value)
-				c := exec.Command(m.execPath, args...)
+				c := m.command(args...)
 				c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 				return m, tea.ExecProcess(c, func(err error) tea.Msg {
 					return CommandDoneMsg{Action: m.inputAction, Err: err}
@@ -287,6 +295,7 @@ var commandFormatters = map[string]string{
 	"rootfs:create":    "elmos rootfs create -s %s",
 	"toolchain:select": "elmos toolchains %s",
 	"kernel:switch":    "elmos kernel switch %s",
+	"kernel:reset":     "elmos kernel reset (typed: %s)",
 }
 
 // getCommandWithInput returns the display command string for a given action and input.
@@ -301,7 +310,7 @@ func (m *Model) getCommandWithInput(action, value string) string {
 func (m *Model) runCommand(action string, args []string) tea.Cmd {
 	return func() tea.Msg {
 		// args passed directly
-		cmd := exec.Command(m.execPath, args...)
+		cmd := m.command(args...)
 		var output bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &output, &output
 		err := cmd.Run()
@@ -344,6 +353,19 @@ var actionArgsDispatch = map[string]func(string) []string{
 	"config:jobs":      func(v string) []string { return []string{"config", "set", "jobs", v} },
 	"config:memory":    func(v string) []string { return []string{"config", "set", "memory", v} },
 	"toolchain:select": func(v string) []string { return []string{"toolchains", v} },
+	// the source is recloned only when "reset" is typed out (A3-E8)
+	"kernel:reset": func(v string) []string {
+		if v != "reset" {
+			return nil
+		}
+		return []string{"kernel", "reset"}
+	},
+}
+
+// command is elmos with the TUI's global flags, then args.
+func (m *Model) command(args ...string) *exec.Cmd {
+	all := append(append([]string{}, m.globalArgs...), args...)
+	return exec.Command(m.execPath, all...)
 }
 
 // actionToArgs converts an action identifier to CLI arguments using map dispatch.

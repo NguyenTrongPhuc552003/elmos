@@ -4,8 +4,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/NguyenTrongPhuc552003/elmos/core/app"
 	"github.com/NguyenTrongPhuc552003/elmos/core/config"
@@ -34,9 +37,15 @@ func main() {
 	application := app.New(exec, fs, cfg)
 	application.LoadErr = err
 
-	// Build and execute root command
+	// Build and execute root command. SIGINT and SIGTERM cancel the
+	// context, so a running command (a download, QEMU, make) is stopped
+	// with SIGTERM and waited for (A3-E9,
+	// docs/developer/a3-minors-b-20261225.md).
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	rootCmd := application.BuildRootCommand()
-	if err := rootCmd.Execute(); err != nil {
+	err = rootCmd.ExecuteContext(ctx)
+	stop()
+	if err != nil {
 		os.Exit(1)
 	}
 }

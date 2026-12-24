@@ -35,6 +35,7 @@ type Model struct {
 	leftWidth, rightWidth int
 	quitting              bool
 	execPath              string
+	globalArgs            []string // -c FILE, -e: before every command
 
 	// Text input state
 	textInput   textinput.Model

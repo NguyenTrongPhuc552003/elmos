@@ -57,7 +57,7 @@ func buildMenuStructure() []MenuItem {
 			{Label: "Clone", Desc: "Download source", Action: "kernel:clone", Command: "elmos kernel clone", Args: []string{"kernel", "clone"}},
 			{Label: "Pull", Desc: "Update source", Action: "kernel:pull", Command: "elmos kernel pull", Args: []string{"kernel", "pull"}},
 			{Label: "Switch", Desc: "Checkout ref", Action: "kernel:switch", Command: "elmos kernel switch <ref>", NeedsInput: true, InputPrompt: "Branch/Tag (? for list):", InputPlaceholder: "v6.7"},
-			{Label: "Reset", Desc: "Reclone source", Action: "kernel:reset", Command: "elmos kernel reset", Args: []string{"kernel", "reset"}},
+			{Label: "Reset", Desc: "Reclone source", Action: "kernel:reset", Command: "elmos kernel reset", NeedsInput: true, InputPrompt: "Type reset to reclone the source (local changes are lost):", InputPlaceholder: "reset"},
 			{Label: "Config", Desc: "Configure kernel", Action: "kernel:config", Command: "elmos kernel config <type>", NeedsInput: true, InputPrompt: "Config (defconfig/tinyconfig/menuconfig):", InputPlaceholder: "defconfig"},
 			{Label: "Build", Desc: "Compile kernel", Action: "kernel:build", Command: "elmos kernel build", Args: []string{"kernel", "build"}},
 			{Label: "Clean", Desc: "Remove artifacts", Action: "kernel:clean", Command: "elmos kernel clean", Args: []string{"kernel", "clean"}},
@@ -82,7 +82,7 @@ func buildMenuStructure() []MenuItem {
 		{Label: "RootFS", Desc: "Manage root filesystem", Children: []MenuItem{
 			{Label: "Status", Desc: "Show rootfs status", Action: "rootfs:status", Command: "elmos rootfs status", Args: []string{"rootfs", "status"}},
 			{Label: "Create", Desc: "Create rootfs", Action: "rootfs:create", Command: "elmos rootfs create -s <size>", NeedsInput: true, InputPrompt: "Size (e.g. 5G):", InputPlaceholder: "5G"},
-			{Label: "Clean", Desc: "Remove rootfs", Action: "rootfs:clean", Command: "elmos rootfs clean", Args: []string{"rootfs", "clean"}},
+			{Label: "Clean", Desc: "Remove rootfs", Action: "rootfs:clean", Command: "elmos rootfs clean", Interactive: true, Args: []string{"rootfs", "clean"}},
 		}},
 		{Label: "Doctor", Desc: "Check environment", Action: "doctor:check", Command: "elmos doctor", Args: []string{"doctor"}},
 		{Label: "Toolchains", Desc: "Manage cross-compiler toolchains", Children: []MenuItem{
@@ -102,8 +102,12 @@ func buildMenuStructure() []MenuItem {
 type CommandRunner func(action string, output io.Writer) error
 
 // Run starts the TUI application.
-func Run() error {
+// Run starts the TUI. globalArgs (-c FILE, -e) go before every command it
+// runs, so the commands use the configuration the TUI was started with
+// (A3-E8, docs/developer/a3-minors-b-20261225.md).
+func Run(globalArgs ...string) error {
 	m := NewModel()
+	m.globalArgs = globalArgs
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	_, err := p.Run()
 	return err

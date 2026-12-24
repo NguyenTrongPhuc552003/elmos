@@ -11,7 +11,15 @@ import (
 	"strings"
 )
 
-// Install installs crosstool-ng from the latest git source.
+// crosstool-ng's pinned release: the tag and the commit it names, from
+// `git ls-remote` on 2026-12-25 (A3-E10,
+// docs/developer/a3-minors-b-20261225.md). HEAD moved under every install.
+const (
+	ctngTag    = "crosstool-ng-1.29.0"
+	ctngCommit = "d7a90ff11aae5e59d6acd8c491f0297c15b7fa37"
+)
+
+// Install installs crosstool-ng from its pinned release.
 func (m *Manager) Install(ctx context.Context) error {
 	paths := m.Paths()
 
@@ -27,14 +35,21 @@ func (m *Manager) Install(ctx context.Context) error {
 
 	srcDir := filepath.Join(paths.Base, "crosstool-ng-src")
 
-	// Clone crosstool-ng if not exists
+	// Clone crosstool-ng's pinned release if not there; an older clone is
+	// reported, not touched (it may hold the user's changes)
 	if !m.fs.IsDir(srcDir) {
-		err := m.exec.Run(ctx, "git", "clone",
+		err := m.exec.Run(ctx, "git", "clone", "--depth", "1",
+			"--branch", ctngTag,
 			"https://github.com/crosstool-ng/crosstool-ng.git",
 			srcDir)
 		if err != nil {
 			return fmt.Errorf("failed to clone crosstool-ng: %w", err)
 		}
+		if got := m.gitHead(ctx, srcDir); got != ctngCommit {
+			return fmt.Errorf("crosstool-ng %s is commit %q, pinned %s", ctngTag, got, ctngCommit)
+		}
+	} else if got := m.gitHead(ctx, srcDir); got != ctngCommit && m.printer != nil {
+		m.printer.Warn("%s is commit %s, not crosstool-ng's pinned %s (%s); remove it to use the pin", srcDir, got, ctngTag, ctngCommit)
 	}
 
 	// Get install environment with brew paths
@@ -64,6 +79,15 @@ func (m *Manager) Install(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// gitHead is the commit checked out in dir, or "".
+func (m *Manager) gitHead(ctx context.Context, dir string) string {
+	out, err := m.exec.Output(ctx, "git", "-C", dir, "rev-parse", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // getInstallEnv returns environment variables for installing ct-ng.
@@ -260,7 +284,7 @@ func (m *Manager) getBuildEnv(paths ToolchainPaths) []string {
 	}
 
 	brewPrefix := getBrewPrefix()
-	localBin := m.ensureLocalBin()
+	localBin := m.ensureHostBin(paths)
 	m.ensureGCCSymlinks(localBin, brewPrefix)
 
 	env = m.addLibraryFlags(env, brewPrefix)
@@ -278,12 +302,14 @@ func getBrewPrefix() string {
 	return "/opt/homebrew"
 }
 
-// ensureLocalBin creates and returns the ~/.local/bin directory.
-func (m *Manager) ensureLocalBin() string {
-	home := os.Getenv("HOME")
-	localBin := filepath.Join(home, ".local", "bin")
-	_ = m.fs.MkdirAll(localBin, 0755)
-	return localBin
+// ensureHostBin creates and returns <toolchains_dir>/host-bin, where the
+// gcc and g++ links crosstool-ng needs live. It is on the build's PATH
+// only: in ~/.local/bin the links shadowed Apple clang in every shell
+// (A3-E10, docs/developer/a3-minors-b-20261225.md).
+func (m *Manager) ensureHostBin(paths ToolchainPaths) string {
+	hostBin := filepath.Join(paths.Base, "host-bin")
+	_ = m.fs.MkdirAll(hostBin, 0755)
+	return hostBin
 }
 
 // ensureGCCSymlinks creates gcc/g++ symlinks in localBin if needed.

@@ -54,11 +54,17 @@ func (c *Creator) Create(ctx context.Context, opts CreateOptions) error {
 		return fmt.Errorf("unknown rootfs engine %q (use %s or %s)", opts.Engine, EngineOCI, EngineDebootstrap)
 	}
 
+	// signatures are settled before anything is removed (A3-E5)
+	verify, err := debootstrapVerify(opts.NoCheckGPG)
+	if err != nil {
+		return err
+	}
+
 	if err := c.cleanRootfsDir(ctx, rootfsDir); err != nil {
 		return err
 	}
 
-	if err := c.runDebootstrap(ctx, rootfsDir); err != nil {
+	if err := c.runDebootstrap(ctx, rootfsDir, verify); err != nil {
 		return err
 	}
 
@@ -79,6 +85,9 @@ func (c *Creator) Create(ctx context.Context, opts CreateOptions) error {
 
 // cleanRootfsDir cleans old rootfs directory and creates fresh one.
 func (c *Creator) cleanRootfsDir(ctx context.Context, rootfsDir string) error {
+	if err := c.checkRemovable(rootfsDir); err != nil {
+		return err
+	}
 	if c.fs.Exists(rootfsDir) {
 		if err := c.exec.Run(ctx, "sudo", "rm", "-rf", rootfsDir); err != nil {
 			return fmt.Errorf("failed to clean old rootfs: %w", err)
@@ -91,7 +100,7 @@ func (c *Creator) cleanRootfsDir(ctx context.Context, rootfsDir string) error {
 }
 
 // runDebootstrap runs debootstrap to create the base Debian rootfs.
-func (c *Creator) runDebootstrap(ctx context.Context, rootfsDir string) error {
+func (c *Creator) runDebootstrap(ctx context.Context, rootfsDir, verify string) error {
 	arch := c.getDebianArch()
 	debootstrapDir := filepath.Join(c.cfg.Paths.ProjectRoot, "tools", "debootstrap")
 	debootstrapPath := filepath.Join(debootstrapDir, "debootstrap")
@@ -105,7 +114,7 @@ func (c *Creator) runDebootstrap(ctx context.Context, rootfsDir string) error {
 		"fakeroot", debootstrapPath,
 		"--foreign",
 		"--arch="+arch,
-		"--no-check-gpg",
+		verify,
 		"stable",
 		rootfsDir,
 		c.cfg.Paths.DebianMirror,
@@ -226,6 +235,11 @@ func (c *Creator) Status() (*RootfsInfo, error) {
 
 // Clean removes the rootfs directory and disk image.
 func (c *Creator) Clean(ctx context.Context) error {
+	// nothing is removed unless the rootfs directory is safe to remove (A3-E6)
+	if err := c.checkRemovable(c.cfg.Paths.RootfsDir); err != nil {
+		return err
+	}
+
 	// Remove disk image
 	if c.fs.Exists(c.cfg.Paths.DiskImage) {
 		if err := c.exec.Run(ctx, "rm", "-f", c.cfg.Paths.DiskImage); err != nil {
