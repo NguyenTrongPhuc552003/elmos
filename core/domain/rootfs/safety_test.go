@@ -83,6 +83,11 @@ func TestDebootstrapChecksSignatures(t *testing.T) {
 		t.Fatal(err)
 	}
 	mount := filepath.Join(home, "volume")
+	// a mounted volume: the directory exists and mount lists it (with
+	// whole-path matches, A3-E13, a missing directory is not mounted)
+	if err := os.MkdirAll(mount, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	newCreator := func(rec *executor.Recorder) *Creator {
 		rec.Outputs["mount"] = "/dev/disk4s1 on " + mount + " (apfs, local)\n"
 		cfg := &elconfig.Config{}
