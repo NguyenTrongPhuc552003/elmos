@@ -49,7 +49,7 @@ func TestReleaseVerifiesAndCaches(t *testing.T) {
 	srv, n := release(t, files, sums)
 	f := &Fetcher{Client: srv.Client(), CacheDir: t.TempDir(), Base: srv.URL}
 
-	dir, err := f.Release(context.Background(), "elmos", "demo-x")
+	dir, err := f.Release(context.Background(), "elmos", "demo-x", sum([]byte(sums)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestReleaseVerifiesAndCaches(t *testing.T) {
 		t.Fatalf("Image.gz = %q", b)
 	}
 	first := *n
-	if _, err := f.Release(context.Background(), "elmos", "demo-x"); err != nil {
+	if _, err := f.Release(context.Background(), "elmos", "demo-x", sum([]byte(sums))); err != nil {
 		t.Fatal(err)
 	}
 	if *n != first+1 { // only SHA256SUMS again
@@ -67,11 +67,12 @@ func TestReleaseVerifiesAndCaches(t *testing.T) {
 
 func TestReleaseFallsBackToMirror(t *testing.T) {
 	files := map[string][]byte{"Image.gz": []byte("kernel")}
-	srv, _ := release(t, files, sum(files["Image.gz"])+"  Image.gz\n")
+	sums := sum(files["Image.gz"]) + "  Image.gz\n"
+	srv, _ := release(t, files, sums)
 	missing := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(missing.Close)
 	f := &Fetcher{Client: srv.Client(), CacheDir: t.TempDir(), Base: missing.URL, Mirrors: []string{srv.URL}}
-	dir, err := f.Release(context.Background(), "elmos", "demo-x")
+	dir, err := f.Release(context.Background(), "elmos", "demo-x", sum([]byte(sums)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,9 +83,10 @@ func TestReleaseFallsBackToMirror(t *testing.T) {
 
 func TestReleaseRejectsWrongHash(t *testing.T) {
 	files := map[string][]byte{"Image.gz": []byte("tampered")}
-	srv, _ := release(t, files, sum([]byte("kernel"))+"  Image.gz\n")
+	sums := sum([]byte("kernel")) + "  Image.gz\n"
+	srv, _ := release(t, files, sums)
 	f := &Fetcher{Client: srv.Client(), CacheDir: t.TempDir(), Base: srv.URL}
-	_, err := f.Release(context.Background(), "elmos", "demo-x")
+	_, err := f.Release(context.Background(), "elmos", "demo-x", sum([]byte(sums)))
 	if err == nil || !strings.Contains(err.Error(), "sha256") {
 		t.Fatalf("err = %v, want a hash mismatch", err)
 	}
@@ -93,10 +95,40 @@ func TestReleaseRejectsWrongHash(t *testing.T) {
 	}
 }
 
-func TestReleaseRejectsUnsafeNames(t *testing.T) {
-	srv, _ := release(t, nil, sum([]byte("x"))+"  ../escape\n")
+// D1 of docs/developer/demo-pins-20261221.md: a SHA256SUMS that is not
+// the pinned one is refused before any other file is fetched.
+func TestReleaseRefusesUnpinnedSums(t *testing.T) {
+	files := map[string][]byte{"Image.gz": []byte("other kernel")}
+	sums := sum(files["Image.gz"]) + "  Image.gz\n"
+	srv, n := release(t, files, sums)
 	f := &Fetcher{Client: srv.Client(), CacheDir: t.TempDir(), Base: srv.URL}
-	if _, err := f.Release(context.Background(), "elmos", "demo-x"); err == nil {
+	pin := sum([]byte("the list this binary was built for"))
+	_, err := f.Release(context.Background(), "elmos", "demo-x", pin)
+	if err == nil || !strings.Contains(err.Error(), pin) {
+		t.Fatalf("err = %v, want a refusal naming the pin", err)
+	}
+	if *n != 1 {
+		t.Fatalf("%d requests, want only SHA256SUMS", *n)
+	}
+	if _, statErr := os.Stat(filepath.Join(f.CacheDir, "elmos", "demo-x", "SHA256SUMS")); !os.IsNotExist(statErr) {
+		t.Fatal("unpinned SHA256SUMS kept in the cache")
+	}
+}
+
+// D3: the pins compiled in are SHA-256 digests.
+func TestPinnedSumsAreSHA256(t *testing.T) {
+	for name, p := range map[string]string{"LinuxSums": LinuxSums, "HavenSums": HavenSums} {
+		if b, err := hex.DecodeString(p); err != nil || len(b) != sha256.Size {
+			t.Errorf("%s = %q is not a SHA-256", name, p)
+		}
+	}
+}
+
+func TestReleaseRejectsUnsafeNames(t *testing.T) {
+	sums := sum([]byte("x")) + "  ../escape\n"
+	srv, _ := release(t, nil, sums)
+	f := &Fetcher{Client: srv.Client(), CacheDir: t.TempDir(), Base: srv.URL}
+	if _, err := f.Release(context.Background(), "elmos", "demo-x", sum([]byte(sums))); err == nil {
 		t.Fatal("path traversal in SHA256SUMS accepted")
 	}
 }

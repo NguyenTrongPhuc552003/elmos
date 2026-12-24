@@ -84,7 +84,9 @@ public repository can be downloaded by any signed-in user). Publication
 needs the owner's explicit yes on the specific draft; the coordinator asks
 for it with the tag, commit, hashes, results and a local name check of the
 downloaded draft. Afterwards a pull request moves `LinuxTag` (and, for the
-HAVEN half, `HavenTag` and `HavenBundle`) to the new releases; it is
+HAVEN half, `HavenTag` and `HavenBundle`) to the new releases, with their
+pins `LinuxSums` and `HavenSums`, the SHA-256 of each release's
+`SHA256SUMS` (`demo-pins-20261221.md`); it is
 prepared after the drafts exist and merged only after publication. The
 owner then deletes `demo-linux-v6.18-1` on GitHub and Codeberg.
 
