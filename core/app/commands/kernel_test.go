@@ -31,6 +31,10 @@ func newKernelTestContext(t *testing.T) (*Context, *executor.Recorder) {
 	cfg.Paths.KernelDir = filepath.Join(t.TempDir(), "linux")
 	cfg.Build.Arch = "arm64"
 	rec := executor.NewRecorder()
+	// a mounted volume: with no mount point the empty image path matched
+	// hdiutil's empty output as a substring (A3-E13)
+	cfg.Image.MountPoint = t.TempDir()
+	rec.Outputs["mount"] = "/dev/disk4s1 on " + cfg.Image.MountPoint + " (apfs, local)\n"
 	fs := filesystem.NewOSFileSystem()
 	return &Context{Config: cfg, FS: fs, Exec: rec, Printer: ui.NewPrinter(),
 		AppContext:   elcontext.New(cfg, rec, fs),

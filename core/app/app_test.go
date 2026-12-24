@@ -1,6 +1,7 @@
 package app
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -194,5 +195,50 @@ func TestRuntimeErrorDoesNotPrintUsage(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "USAGE") || strings.Contains(out.String(), "Usage:") {
 		t.Fatalf("runtime error printed usage:\n%s", out.String())
+	}
+}
+
+// A default elmos.yaml that does not parse stops the commands that use it,
+// not -c with another file, version or help (A3-E11,
+// docs/developer/a3-minors-a-20261225.md, C5).
+func TestBrokenDefaultConfigLeavesVersionAndExplicitConfig(t *testing.T) {
+	root := t.TempDir()
+	changeDir(t, root)
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	if err := os.WriteFile(filepath.Join(root, "elmos.yaml"), []byte("build: [arch: arm64\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	good := filepath.Join(root, "good.yaml")
+	if err := os.WriteFile(good, []byte("build:\n  arch: riscv\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		ok   bool
+	}{
+		{[]string{"version"}, true},
+		{[]string{"help"}, true},
+		{[]string{"--config", good, "arch", "show"}, true},
+		{[]string{"arch", "show"}, false},
+	} {
+		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
+			cfg, loadErr := config.Load("")
+			if loadErr == nil || cfg == nil {
+				t.Fatalf("Load = %v, %v; want a config and an error", cfg, loadErr)
+			}
+			application := New(executor.NewMockExecutor(), filesystem.NewOSFileSystem(), cfg)
+			application.LoadErr = loadErr
+			cmd := application.BuildRootCommand()
+			cmd.SetArgs(c.args)
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			err := cmd.Execute()
+			if c.ok && err != nil {
+				t.Fatalf("%v: %v", c.args, err)
+			}
+			if !c.ok && err == nil {
+				t.Fatalf("%v ran on a configuration that does not parse", c.args)
+			}
+		})
 	}
 }

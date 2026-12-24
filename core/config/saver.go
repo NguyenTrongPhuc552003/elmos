@@ -35,53 +35,54 @@ func (cfg *Config) Save(path string) error {
 	return nil
 }
 
-// computeDefaults calculates default config for comparison.
+// computeDefaults calculates default config for comparison: the defaults
+// of THIS volume and THIS project root, so the paths derived from them stay
+// derived (stabilization-20261217, S3).
 func (cfg *Config) computeDefaults() *Config {
-	// The defaults of THIS volume: with an empty name every derived path
-	// differed and was saved as if set by hand (stabilization-20261217, S3)
 	defaults := &Config{}
 	defaults.Image.VolumeName = cfg.Image.VolumeName
-	if cfg.Paths.ProjectRoot != "" {
-		defaults.Paths.ProjectRoot = cfg.Paths.ProjectRoot
-	}
+	defaults.Paths.ProjectRoot = cfg.Paths.ProjectRoot
 	applyComputedDefaults(defaults)
 	return defaults
 }
 
-// prepareForSave creates a copy with default values cleared.
+// prepareForSave creates a copy with default values cleared. The project
+// root is compared with the true default, the working directory: compared
+// with itself it was never saved, and a root set by hand was lost on the
+// next load (A3-E4, docs/developer/a3-minors-a-20261225.md).
 func (cfg *Config) prepareForSave(defaults *Config) Config {
 	saveCfg := *cfg
 	saveCfg.Paths = clearDefaultPaths(cfg.Paths, defaults.Paths)
+	saveCfg.Paths.ProjectRoot = cfg.Paths.ProjectRoot
+	root := &Config{}
+	applyProjectRoot(root)
+	if cfg.Paths.ProjectRoot == root.Paths.ProjectRoot {
+		saveCfg.Paths.ProjectRoot = ""
+	}
 	saveCfg.Image = clearDefaultImage(cfg.Image, defaults.Image)
 	return saveCfg
 }
 
-// clearDefaultPaths clears path values that match defaults.
+// clearDefaultPaths clears derived path values that match defaults; the
+// caller decides the project root.
 func clearDefaultPaths(paths, defaults PathsConfig) PathsConfig {
 	result := paths
-	if paths.ProjectRoot == defaults.ProjectRoot {
-		result.ProjectRoot = ""
-	}
-	if paths.KernelDir == defaults.KernelDir {
-		result.KernelDir = ""
-	}
-	if paths.ModulesDir == defaults.ModulesDir {
-		result.ModulesDir = ""
-	}
-	if paths.AppsDir == defaults.AppsDir {
-		result.AppsDir = ""
-	}
-	if paths.LibrariesDir == defaults.LibrariesDir {
-		result.LibrariesDir = ""
-	}
-	if paths.PatchesDir == defaults.PatchesDir {
-		result.PatchesDir = ""
-	}
-	if paths.RootfsDir == defaults.RootfsDir {
-		result.RootfsDir = ""
-	}
-	if paths.DiskImage == defaults.DiskImage {
-		result.DiskImage = ""
+	for _, p := range []struct {
+		value, def string
+		out        *string
+	}{
+		{paths.KernelDir, defaults.KernelDir, &result.KernelDir},
+		{paths.ModulesDir, defaults.ModulesDir, &result.ModulesDir},
+		{paths.AppsDir, defaults.AppsDir, &result.AppsDir},
+		{paths.LibrariesDir, defaults.LibrariesDir, &result.LibrariesDir},
+		{paths.PatchesDir, defaults.PatchesDir, &result.PatchesDir},
+		{paths.RootfsDir, defaults.RootfsDir, &result.RootfsDir},
+		{paths.DiskImage, defaults.DiskImage, &result.DiskImage},
+		{paths.ToolchainsDir, defaults.ToolchainsDir, &result.ToolchainsDir},
+	} {
+		if p.value == p.def {
+			*p.out = ""
+		}
 	}
 	return result
 }

@@ -24,15 +24,18 @@ func main() {
 	// Load configuration
 	// A configuration that cannot be read is an error: running on
 	// defaults would let the next save write over the user's file
-	// (docs/developer/stabilization-20261217.md, S2)
+	// (docs/developer/stabilization-20261217.md, S2). The error waits for
+	// the flags: -c FILE replaces the default file, and version and help
+	// need none (A3-E11, docs/developer/a3-minors-a-20261225.md).
 	cfg, err := config.Load("")
-	if err != nil {
+	if cfg == nil {
 		fmt.Fprintf(os.Stderr, "elmos: %v\n", err)
 		os.Exit(1)
 	}
 
 	// Create application with all dependencies wired
 	application := app.New(exec, fs, cfg)
+	application.LoadErr = err
 
 	// Build and execute root command. SIGINT and SIGTERM cancel the
 	// context, so a running command (a download, QEMU, make) is stopped
