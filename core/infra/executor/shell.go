@@ -6,8 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // resolveInEnv finds cmd in the PATH carried by env, when env sets one.
@@ -75,7 +77,7 @@ func (e *ShellExecutor) RunInDir(ctx context.Context, dir string, cmd string, ar
 
 // RunWithEnvInDir executes a command with custom environment in a specific directory.
 func (e *ShellExecutor) RunWithEnvInDir(ctx context.Context, env []string, dir string, cmd string, args ...string) error {
-	c := exec.CommandContext(ctx, resolveInEnv(cmd, env), args...)
+	c := command(ctx, resolveInEnv(cmd, env), args...)
 	c.Stdout = e.Stdout
 	c.Stderr = e.Stderr
 	c.Stdin = e.Stdin
@@ -99,7 +101,7 @@ func (e *ShellExecutor) Output(ctx context.Context, cmd string, args ...string) 
 
 // OutputWithEnv executes a command with custom environment and returns its stdout.
 func (e *ShellExecutor) OutputWithEnv(ctx context.Context, env []string, cmd string, args ...string) ([]byte, error) {
-	c := exec.CommandContext(ctx, resolveInEnv(cmd, env), args...)
+	c := command(ctx, resolveInEnv(cmd, env), args...)
 	if len(env) > 0 {
 		// Merge custom env with current environment
 		c.Env = append(os.Environ(), env...)
@@ -109,7 +111,7 @@ func (e *ShellExecutor) OutputWithEnv(ctx context.Context, env []string, cmd str
 
 // RunWithEnvSilent executes a command with custom environment, suppressing stderr.
 func (e *ShellExecutor) RunWithEnvSilent(ctx context.Context, env []string, cmd string, args ...string) error {
-	c := exec.CommandContext(ctx, resolveInEnv(cmd, env), args...)
+	c := command(ctx, resolveInEnv(cmd, env), args...)
 	c.Stdout = e.Stdout
 	c.Stderr = nil // Suppress stderr
 	c.Stdin = e.Stdin
@@ -129,6 +131,23 @@ func (e *ShellExecutor) LookPath(cmd string) (string, error) {
 // Exec replaces the current process with the specified command.
 func (e *ShellExecutor) Exec(cmd string, args []string, env []string) error {
 	return syscall.Exec(cmd, args, env)
+}
+
+// command is exec.CommandContext with a gentler stop: a cancelled command
+// gets SIGTERM, and SIGKILL only if it is still running 5 s later. Go's
+// default, SIGKILL at once, left QEMU no chance to restore the terminal
+// (A3-E9, docs/developer/a3-minors-b-20261225.md). Windows has no SIGTERM:
+// the process is killed there.
+func command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	c := exec.CommandContext(ctx, name, args...)
+	c.Cancel = func() error {
+		if runtime.GOOS == "windows" {
+			return c.Process.Kill()
+		}
+		return c.Process.Signal(syscall.SIGTERM)
+	}
+	c.WaitDelay = 5 * time.Second
+	return c
 }
 
 // Ensure ShellExecutor implements Executor.

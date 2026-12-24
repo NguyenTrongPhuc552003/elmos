@@ -24,7 +24,7 @@ func TestCancelSendsSIGTERM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer out.Close()
+	defer func() { _ = out.Close() }()
 	e := &ShellExecutor{Stdout: out, Stderr: out}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -37,7 +37,8 @@ func TestCancelSendsSIGTERM(t *testing.T) {
 	}
 	cancel()
 	select {
-	case <-done:
+	case err := <-done:
+		t.Logf("the cancelled command returned %v", err)
 	case <-time.After(10 * time.Second):
 		t.Fatal("the command did not stop")
 	}

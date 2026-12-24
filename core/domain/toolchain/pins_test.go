@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -25,6 +26,9 @@ func testManager(t *testing.T, rec *executor.Recorder) *Manager {
 // clang in every later shell (A3-E10, docs/developer/a3-minors-b-20261225.md,
 // R5).
 func TestBuildEnvKeepsGCCLinksPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links and a ':' PATH; toolchains are built on macOS and Linux")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	brew := t.TempDir()

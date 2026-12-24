@@ -70,7 +70,9 @@ straight into an ext4 image (a few seconds, no sudo). Alpine's busybox
 provides `insmod` and `ip`, so modules load and the network comes up.
 Choose another image with `--image debian:stable-slim` (no `insmod`, no
 `ip`: add them yourself), or the debootstrap path with
-`--engine debootstrap` (needs sudo).
+`--engine debootstrap` (needs sudo, and Debian's archive keyring to check
+the packages: set `ELMOS_DEBIAN_KEYRING` to `debian-archive-keyring.gpg`,
+or pass `--no-check-gpg` to install them unverified).
 
 ## Step 6: Run in QEMU
 

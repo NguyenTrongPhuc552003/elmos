@@ -35,3 +35,19 @@ func TestDestructiveAndSudoItems(t *testing.T) {
 		t.Fatalf("rootfs clean item %+v: wants the terminal", clean)
 	}
 }
+
+// Every command the TUI runs carries the -c and -e it was started with
+// (A3-E8, R3).
+func TestCommandsKeepGlobalFlags(t *testing.T) {
+	m := &Model{execPath: "/usr/local/bin/elmos", globalArgs: []string{"--config", "/tmp/x.yaml", "--verbose"}}
+	c := m.command("kernel", "build")
+	want := []string{"/usr/local/bin/elmos", "--config", "/tmp/x.yaml", "--verbose", "kernel", "build"}
+	if len(c.Args) != len(want) {
+		t.Fatalf("args %q, want %q", c.Args, want)
+	}
+	for i := range want {
+		if c.Args[i] != want[i] {
+			t.Fatalf("args %q, want %q", c.Args, want)
+		}
+	}
+}

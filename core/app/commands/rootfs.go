@@ -17,6 +17,7 @@ func BuildRootfs(ctx *Context) *cobra.Command {
 
 	// Create command
 	var size, engine, image string
+	var noCheckGPG bool
 	createCmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create the root filesystem disk image",
@@ -40,7 +41,7 @@ Examples:
 				return err
 			}
 			ctx.Printer.Step("Creating rootfs...")
-			if err := ctx.RootfsCreator.Create(cmd.Context(), rootfs.CreateOptions{Size: size, Engine: engine, Image: image}); err != nil {
+			if err := ctx.RootfsCreator.Create(cmd.Context(), rootfs.CreateOptions{Size: size, Engine: engine, Image: image, NoCheckGPG: noCheckGPG}); err != nil {
 				return err
 			}
 			ctx.Printer.Success("Rootfs created!")
@@ -50,6 +51,7 @@ Examples:
 	createCmd.Flags().StringVarP(&size, "size", "s", "5G", "Disk image size (e.g., 5G, 10G)")
 	createCmd.Flags().StringVar(&engine, "engine", rootfs.EngineOCI, "Rootfs engine: oci or debootstrap")
 	createCmd.Flags().StringVar(&image, "image", rootfs.DefaultOCIImage, "Container image for the oci engine")
+	createCmd.Flags().BoolVar(&noCheckGPG, "no-check-gpg", false, "debootstrap without a Debian keyring: packages are not verified")
 
 	// Status command
 	statusCmd := &cobra.Command{

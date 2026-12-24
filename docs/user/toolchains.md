@@ -22,7 +22,16 @@ Toolchains enable cross-compilation for target architectures without VMs. ELMOS 
 ./build/elmos toolchains install
 ```
 
-Clones and builds crosstool-ng to `build/toolchains/crosstool-ng/`.
+Clones crosstool-ng's release `crosstool-ng-1.29.0` (checked to be commit
+`d7a90ff1`) and builds it to `build/toolchains/crosstool-ng/`. A clone an
+older ELMOS made from HEAD is kept and reported; remove
+`<toolchains_dir>/crosstool-ng-src` to use the pinned release.
+
+`toolchains build` needs `gcc` and `g++` from Homebrew under those names.
+ELMOS links them in `<toolchains_dir>/host-bin`, on the build's PATH only.
+Older versions put the links in `~/.local/bin`, where they hide Apple's
+compiler from every shell; if `ls -l ~/.local/bin/gcc ~/.local/bin/g++`
+shows links to Homebrew's `gcc-NN`, you can remove them.
 
 ### List Targets
 
