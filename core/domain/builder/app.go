@@ -4,9 +4,10 @@ package builder
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
-	"strings"
 	"text/template"
 
 	"github.com/NguyenTrongPhuc552003/elmos/assets"
@@ -87,12 +88,12 @@ func (a *AppBuilder) buildApp(ctx context.Context, app AppInfo, compiler string,
 	}
 
 	// Simple compilation
-	srcFile := filepath.Join(app.Path, app.Name+".c")
+	srcFile := filepath.Join(app.Path, cName(app.Name)+".c")
 	if !a.fs.Exists(srcFile) {
 		return fmt.Errorf("no source file found for %s", app.Name)
 	}
 
-	outFile := filepath.Join(app.Path, app.Name)
+	outFile := filepath.Join(app.Path, cName(app.Name))
 	return a.exec.RunWithEnv(ctx, env, compiler, "-static", "-o", outFile, srcFile)
 }
 
@@ -103,17 +104,23 @@ func (a *AppBuilder) Clean(ctx context.Context, name string) error {
 		return err
 	}
 
+	// every app is tried; the first error is returned (A3-E7)
+	var first error
 	for _, app := range apps {
 		makefilePath := filepath.Join(app.Path, "Makefile")
 		if a.fs.Exists(makefilePath) {
-			_ = a.exec.RunInDir(ctx, app.Path, "make", "clean")
+			err = a.exec.RunInDir(ctx, app.Path, "make", "clean")
 		} else {
-			binPath := filepath.Join(app.Path, app.Name)
-			_ = a.fs.Remove(binPath)
+			binPath := filepath.Join(app.Path, cName(app.Name))
+			if err = a.fs.Remove(binPath); errors.Is(err, os.ErrNotExist) {
+				err = nil
+			}
+		}
+		if err != nil && first == nil {
+			first = fmt.Errorf("clean %s: %w", app.Name, err)
 		}
 	}
-
-	return nil
+	return first
 }
 
 // GetApps returns a list of applications, optionally filtered by name.
@@ -130,6 +137,9 @@ func (a *AppBuilder) GetApps(name string) ([]AppInfo, error) {
 
 // getSpecificApp returns a single app by name.
 func (a *AppBuilder) getSpecificApp(name string) ([]AppInfo, error) {
+	if err := checkName("app", name); err != nil {
+		return nil, err
+	}
 	appPath := filepath.Join(a.cfg.Paths.AppsDir, name)
 	if !a.fs.Exists(appPath) {
 		return nil, fmt.Errorf("app not found: %s", name)
@@ -177,8 +187,8 @@ func (a *AppBuilder) getAppInfo(name, path string) AppInfo {
 		Path: path,
 	}
 
-	// Check if built
-	binPath := filepath.Join(path, name)
+	// Check if built: the binary carries the C name (A3-E12)
+	binPath := filepath.Join(path, cName(name))
 	info.Built = a.fs.Exists(binPath)
 
 	return info
@@ -208,6 +218,9 @@ func (a *AppBuilder) getCrossCompiler(prefix string) (string, error) {
 
 // CreateApp creates a new application from template.
 func (a *AppBuilder) CreateApp(name string) error {
+	if err := checkName("app", name); err != nil {
+		return err
+	}
 	appPath := filepath.Join(a.cfg.Paths.AppsDir, name)
 
 	// Ensure apps directory exists
@@ -225,16 +238,13 @@ func (a *AppBuilder) CreateApp(name string) error {
 		return err
 	}
 
-	// Convert name to valid C identifier (replace dashes with underscores)
-	cName := strings.ReplaceAll(name, "-", "_")
-
 	// Template data
 	data := struct {
 		Name  string
 		CName string
 	}{
 		Name:  name,
-		CName: cName,
+		CName: cName(name),
 	}
 
 	// Load and execute source template
@@ -248,7 +258,7 @@ func (a *AppBuilder) CreateApp(name string) error {
 		return fmt.Errorf("failed to execute app template: %w", err)
 	}
 
-	srcPath := filepath.Join(appPath, cName+".c")
+	srcPath := filepath.Join(appPath, cName(name)+".c")
 	if err := a.fs.WriteFile(srcPath, []byte(srcContent), 0644); err != nil {
 		return err
 	}

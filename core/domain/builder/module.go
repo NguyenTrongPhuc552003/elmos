@@ -91,26 +91,38 @@ func (m *ModuleBuilder) buildModule(ctx context.Context, mod ModuleInfo) error {
 	return m.exec.RunWithEnv(ctx, env, "make", args...)
 }
 
-// Clean cleans one or all kernel modules.
+// Clean cleans one or all kernel modules with the build's make, its
+// environment and arguments (macOS's system make 3.81 is refused by the
+// kernel). Every module is tried; the first error is returned (A3-E7,
+// docs/developer/a3-minors-a-20261225.md).
 func (m *ModuleBuilder) Clean(ctx context.Context, name string) error {
 	modules, err := m.GetModules(name)
 	if err != nil {
 		return err
 	}
-
-	for _, mod := range modules {
-		args := []string{
-			"-C", m.cfg.Paths.KernelDir,
-			fmt.Sprintf("M=%s", mod.Path),
-			fmt.Sprintf("ARCH=%s", m.cfg.Build.Arch),
-			"clean",
-		}
-
-		// Ignore errors during clean
-		_ = m.exec.Run(ctx, "make", args...)
+	if len(modules) == 0 {
+		return nil
 	}
 
-	return nil
+	env, crossCompile, err := getToolchainEnv(m.ctx, m.cfg, m.tm, m.fs, m.cfg.Build.Arch)
+	if err != nil {
+		return fmt.Errorf("failed to configure toolchain environment: %w", err)
+	}
+
+	var first error
+	for _, mod := range modules {
+		args := kernelTreeArgs(m.cfg.Paths.KernelDir,
+			fmt.Sprintf("M=%s", mod.Path),
+			fmt.Sprintf("ARCH=%s", m.cfg.Build.Arch),
+			"LLVM=1",
+			fmt.Sprintf("CROSS_COMPILE=%s", crossCompile),
+			"clean",
+		)
+		if err := m.exec.RunWithEnv(ctx, env, "make", args...); err != nil && first == nil {
+			first = fmt.Errorf("clean %s: %w", mod.Name, err)
+		}
+	}
+	return first
 }
 
 // GetModules returns a list of modules, optionally filtered by name.
@@ -123,6 +135,9 @@ func (m *ModuleBuilder) GetModules(name string) ([]ModuleInfo, error) {
 
 // getSpecificModule returns a single module by name.
 func (m *ModuleBuilder) getSpecificModule(name string) ([]ModuleInfo, error) {
+	if err := checkName("module", name); err != nil {
+		return nil, err
+	}
 	modPath := filepath.Join(m.cfg.Paths.ModulesDir, name)
 	if !m.fs.Exists(modPath) {
 		return nil, fmt.Errorf("module not found: %s", name)
@@ -168,12 +183,12 @@ func (m *ModuleBuilder) getModuleInfo(name, path string) ModuleInfo {
 		Path: path,
 	}
 
-	// Check if built
-	koFile := filepath.Join(path, name+".ko")
+	// Check if built: the .ko and the source carry the C name (A3-E12)
+	koFile := filepath.Join(path, cName(name)+".ko")
 	info.Built = m.fs.Exists(koFile)
 
 	// Extract description from source file
-	srcFile := filepath.Join(path, name+".c")
+	srcFile := filepath.Join(path, cName(name)+".c")
 	if content, err := m.fs.ReadFile(srcFile); err == nil {
 		info.Description = extractModuleDescription(string(content))
 	}
@@ -218,6 +233,9 @@ func (m *ModuleBuilder) PrepareHeaders(ctx context.Context) error {
 
 // CreateModule creates a new module from template.
 func (m *ModuleBuilder) CreateModule(name string) error {
+	if err := checkName("module", name); err != nil {
+		return err
+	}
 	modPath := filepath.Join(m.cfg.Paths.ModulesDir, name)
 
 	// Check if already exists
@@ -230,9 +248,6 @@ func (m *ModuleBuilder) CreateModule(name string) error {
 		return err
 	}
 
-	// Convert name to valid C identifier (replace dashes with underscores)
-	cName := strings.ReplaceAll(name, "-", "_")
-
 	// Template data
 	data := struct {
 		Name        string
@@ -240,7 +255,7 @@ func (m *ModuleBuilder) CreateModule(name string) error {
 		Description string
 	}{
 		Name:        name,
-		CName:       cName,
+		CName:       cName(name),
 		Description: "A simple kernel module",
 	}
 
@@ -255,7 +270,7 @@ func (m *ModuleBuilder) CreateModule(name string) error {
 		return fmt.Errorf("failed to execute module template: %w", err)
 	}
 
-	srcPath := filepath.Join(modPath, cName+".c")
+	srcPath := filepath.Join(modPath, cName(name)+".c")
 	if err := m.fs.WriteFile(srcPath, []byte(srcContent), 0644); err != nil {
 		return err
 	}
