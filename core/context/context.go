@@ -46,7 +46,7 @@ func (ctx *Context) IsMounted() bool {
 			return false
 		}
 		// Check if our image file is mounted (regardless of mount point)
-		return strings.Contains(string(out), ctx.Config.Image.Path)
+		return hdiutilHasImage(string(out), ctx.Config.Image.Path)
 	}
 
 	// Verify it's actually a mount point using 'mount'
@@ -55,7 +55,41 @@ func (ctx *Context) IsMounted() bool {
 		return false
 	}
 
-	return strings.Contains(string(out), mountPoint)
+	return mountListHas(string(out), mountPoint)
+}
+
+// mountListHas reports whether mount's output names point whole as a mount
+// point: "dev on POINT (opts)" on macOS, "dev on POINT type fs (opts)" on
+// Linux. A substring match took /Volumes/elmos-old for /Volumes/elmos
+// (A3-E13, docs/developer/a3-minors-a-20261225.md).
+func mountListHas(output, point string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		_, rest, ok := strings.Cut(line, " on ")
+		if !ok {
+			continue
+		}
+		if i := strings.Index(rest, " type "); i >= 0 {
+			rest = rest[:i]
+		} else if i := strings.LastIndex(rest, " ("); i >= 0 {
+			rest = rest[:i]
+		}
+		if rest == point {
+			return true
+		}
+	}
+	return false
+}
+
+// hdiutilHasImage reports whether hdiutil info names image whole as an
+// "image-path : PATH" value (A3-E13).
+func hdiutilHasImage(output, image string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if ok && strings.TrimSpace(key) == "image-path" && strings.TrimSpace(value) == image {
+			return true
+		}
+	}
+	return false
 }
 
 // EnsureMounted ensures the kernel volume is mounted.
@@ -92,7 +126,7 @@ func parseMountPointFromHdiutil(output, imagePath string) (string, error) {
 	// Find the image block and look for mount point
 	foundImage := false
 	for i, line := range lines {
-		if strings.Contains(line, imagePath) {
+		if hdiutilHasImage(line, imagePath) {
 			foundImage = true
 			// Look for /Volumes/ in subsequent lines (up to 20 lines)
 			if mp := findMountPointInLines(lines, i+1, i+20); mp != "" {

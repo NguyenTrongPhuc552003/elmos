@@ -40,6 +40,10 @@ type App struct {
 	Printer          *ui.Printer
 	Verbose          bool
 	ConfigFile       string
+	// LoadErr is the default configuration's load error; commands other
+	// than version, help and completion return it unless -c names another
+	// file (A3-E11, docs/developer/a3-minors-a-20261225.md).
+	LoadErr error
 }
 
 // New creates a new App with all dependencies wired up.
@@ -99,6 +103,10 @@ Common workflow:
 				}
 				// update the struct contents so pointers passed to builders remain valid
 				*a.Config = *newCfg
+				a.LoadErr = nil
+			}
+			if a.LoadErr != nil && !needsNoConfig(cmd) {
+				return a.LoadErr
 			}
 			if cmd.Name() == "version" || cmd.Name() == "help" || cmd.Name() == "completion" || cmd.Name() == "tui" || cmd.Name() == "init" {
 				return nil
@@ -137,4 +145,16 @@ Common workflow:
 	ui.SetCustomUsageFunc(rootCmd)
 
 	return rootCmd
+}
+
+// needsNoConfig reports whether cmd runs without a configuration: version,
+// help and completion (and completion's subcommands).
+func needsNoConfig(cmd *cobra.Command) bool {
+	for c := cmd; c != nil; c = c.Parent() {
+		switch c.Name() {
+		case "version", "help", "completion", "__complete":
+			return true
+		}
+	}
+	return false
 }
