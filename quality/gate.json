@@ -2,7 +2,7 @@
   "schema": "haven-gate-config/1",
   "engine": {
     "repo": "https://github.com/NguyenTrongPhuc552003/haven.git",
-    "commit": "08617fe416900cdfeb2e0187c6c6732a2a9abf1e"
+    "commit": "80b9f3b867d54215098f2c24f5edbee78512b37c"
   },
   "go_paths": [
     "cmd",
@@ -45,6 +45,7 @@
     ],
     "pre-push": [
       "scan",
+      "workflows",
       "gofmt",
       "golangci-lint",
       "cppcheck",
@@ -54,6 +55,7 @@
     ],
     "ci": [
       "scan",
+      "workflows",
       "gitleaks",
       "gofmt",
       "golangci-lint",
@@ -66,6 +68,7 @@
     ],
     "deep": [
       "scan",
+      "workflows",
       "gitleaks",
       "gofmt",
       "golangci-lint",
