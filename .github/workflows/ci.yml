@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: The gate's tools (haven's action at the engine pin)
-        uses: NguyenTrongPhuc552003/haven/.github/actions/gate-tools@80b9f3b867d54215098f2c24f5edbee78512b37c
+        uses: NguyenTrongPhuc552003/haven/.github/actions/gate-tools@dac7f30882b8e9db4e93d7488858dca68d68963d
       - name: Quality gate (whole tree)
         run: scripts/gate ci
 
