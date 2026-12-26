@@ -26,7 +26,7 @@ stay with the board stream in February (O4).
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| G1 | test-only commit | the tests fail at main (`configArch` does not exist) | (to fill) |
-| G2 | `configArch` | reads arm64, riscv and arm from the header; "" without one | (to fill) |
-| G3 | kernel build, arm64 `.config` | arch riscv and arm refused with both names and no `make`; arch arm64 runs `make`; no `.config` runs `make` | (to fill) |
-| G4 | module build, arm64 tree | arch riscv refused with no `make`; arch arm64 runs `make` | (to fill) |
+| G1 | test-only commit `419b29b` | the tests fail at main (`configArch` does not exist) | **holds by construction** [S]: the test file calls `configArch`, which main does not define, so the package does not compile; not run separately in CI |
+| G2 | `configArch` | reads arm64, riscv and arm from the header; "" without one | **holds**: ci run 51956853712, Linux and Windows [F] |
+| G3 | kernel build, arm64 `.config` | arch riscv and arm refused with both names and no `make`; arch arm64 runs `make`; no `.config` runs `make` | **holds** on Linux (ci run 51956853712); skipped on Windows, where kbuild refuses the drive colon of the temporary path (the first run showed it) [F] |
+| G4 | module build, arm64 tree | arch riscv refused with no `make`; arch arm64 runs `make` | **holds** on Linux (ci run 51956853712); skipped on Windows as G3 [F] |
