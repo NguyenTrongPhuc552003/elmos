@@ -21,6 +21,9 @@ type Manager struct {
 	fs      filesystem.FileSystem
 	cfg     *elconfig.Config
 	printer *ui.Printer
+	// afterClone, when set, runs after Install's git clone: tests stand in
+	// for git with it (R4-2)
+	afterClone func()
 }
 
 // NewManager creates a new toolchain Manager.

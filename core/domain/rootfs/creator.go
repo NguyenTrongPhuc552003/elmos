@@ -85,11 +85,12 @@ func (c *Creator) Create(ctx context.Context, opts CreateOptions) error {
 
 // cleanRootfsDir cleans old rootfs directory and creates fresh one.
 func (c *Creator) cleanRootfsDir(ctx context.Context, rootfsDir string) error {
-	if err := c.checkRemovable(rootfsDir); err != nil {
+	target, err := c.checkRemovable(rootfsDir)
+	if err != nil {
 		return err
 	}
-	if c.fs.Exists(rootfsDir) {
-		if err := c.exec.Run(ctx, "sudo", "rm", "-rf", rootfsDir); err != nil {
+	if c.fs.Exists(target) {
+		if err := c.exec.Run(ctx, "sudo", "rm", "-rf", target); err != nil {
 			return fmt.Errorf("failed to clean old rootfs: %w", err)
 		}
 	}
@@ -236,7 +237,8 @@ func (c *Creator) Status() (*RootfsInfo, error) {
 // Clean removes the rootfs directory and disk image.
 func (c *Creator) Clean(ctx context.Context) error {
 	// nothing is removed unless the rootfs directory is safe to remove (A3-E6)
-	if err := c.checkRemovable(c.cfg.Paths.RootfsDir); err != nil {
+	target, err := c.checkRemovable(c.cfg.Paths.RootfsDir)
+	if err != nil {
 		return err
 	}
 
@@ -248,8 +250,8 @@ func (c *Creator) Clean(ctx context.Context) error {
 	}
 
 	// Remove rootfs directory (needs sudo due to root-owned files)
-	if c.fs.Exists(c.cfg.Paths.RootfsDir) {
-		if err := c.exec.Run(ctx, "sudo", "rm", "-rf", c.cfg.Paths.RootfsDir); err != nil {
+	if c.fs.Exists(target) {
+		if err := c.exec.Run(ctx, "sudo", "rm", "-rf", target); err != nil {
 			return fmt.Errorf("failed to remove rootfs directory: %w", err)
 		}
 	}
