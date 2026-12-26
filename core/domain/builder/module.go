@@ -79,6 +79,9 @@ func (m *ModuleBuilder) buildModule(ctx context.Context, mod ModuleInfo) error {
 	if err := kbuildPath("module directory", mod.Path); err != nil {
 		return err
 	}
+	if err := checkTreeArch(m.fs, m.cfg.Paths.KernelDir, m.cfg.Build.Arch); err != nil {
+		return err
+	}
 
 	args := kernelTreeArgs(m.cfg.Paths.KernelDir,
 		fmt.Sprintf("M=%s", mod.Path),
