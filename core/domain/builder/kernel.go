@@ -51,6 +51,9 @@ func (b *KernelBuilder) Build(ctx context.Context, opts BuildOptions) error {
 	if err := kbuildPath("kernel directory", b.cfg.Paths.KernelDir); err != nil {
 		return err
 	}
+	if err := checkTreeArch(b.fs, b.cfg.Paths.KernelDir, b.cfg.Build.Arch); err != nil {
+		return err
+	}
 
 	// Determine job count
 	jobs := opts.Jobs
