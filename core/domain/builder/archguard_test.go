@@ -1,0 +1,105 @@
+package builder
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	elcontext "github.com/NguyenTrongPhuc552003/elmos/core/context"
+	"github.com/NguyenTrongPhuc552003/elmos/core/domain/toolchain"
+	"github.com/NguyenTrongPhuc552003/elmos/core/infra/executor"
+	"github.com/NguyenTrongPhuc552003/elmos/core/infra/filesystem"
+	"github.com/NguyenTrongPhuc552003/elmos/core/ui"
+)
+
+const armConfig = "#\n# Automatically generated file; DO NOT EDIT.\n# Linux/arm64 6.18.0 Kernel Configuration\n#\nCONFIG_CC_VERSION_TEXT=\"clang\"\n"
+
+func TestConfigArchReadsTheKconfigHeader(t *testing.T) {
+	for in, want := range map[string]string{
+		armConfig: "arm64",
+		"#\n# Automatically generated file; DO NOT EDIT.\n# Linux/riscv 6.18.0 Kernel Configuration\n": "riscv",
+		"# Linux/arm 6.6.0-rc1 Kernel Configuration\n":                                                 "arm",
+		"CONFIG_X=y\n": "",
+		"":             "",
+	} {
+		if got := configArch(in); got != want {
+			t.Errorf("configArch(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func makeCalls(rec *executor.Recorder) int {
+	n := 0
+	for _, c := range rec.Calls {
+		if strings.HasPrefix(c, "make ") {
+			n++
+		}
+	}
+	return n
+}
+
+// A4-E1 (EL-05): after `elmos arch riscv` the tree's .config is still the
+// arm64 one; building with it would mix the two, so the build stops first.
+func TestKernelBuildRefusesAnotherArchitecturesConfig(t *testing.T) {
+	for _, tc := range []struct {
+		config, arch string
+		refused      bool
+	}{
+		{armConfig, "riscv", true},
+		{armConfig, "arm", true},
+		{armConfig, "arm64", false},
+		{"", "riscv", false}, // no .config yet: make says so itself
+	} {
+		rec := executor.NewRecorder()
+		m, _, cfg := testBuilders(t, rec)
+		_ = m
+		cfg.Build.Arch = tc.arch
+		if err := os.MkdirAll(cfg.Paths.KernelDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if tc.config != "" {
+			if err := os.WriteFile(filepath.Join(cfg.Paths.KernelDir, ".config"), []byte(tc.config), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fs := filesystem.NewOSFileSystem()
+		ctx := elcontext.New(cfg, rec, fs)
+		k := NewKernelBuilder(rec, fs, cfg, ctx, toolchain.NewManager(rec, fs, cfg, ui.NewPrinter()))
+		err := k.Build(context.Background(), BuildOptions{Jobs: 1})
+		if tc.refused {
+			if err == nil || !strings.Contains(err.Error(), "arm64") || !strings.Contains(err.Error(), tc.arch) {
+				t.Errorf("arch %s on an arm64 .config: error %v, want a refusal naming both", tc.arch, err)
+			}
+			if makeCalls(rec) != 0 {
+				t.Errorf("arch %s on an arm64 .config: make ran: %q", tc.arch, rec.Calls)
+			}
+		} else if err != nil || makeCalls(rec) == 0 {
+			t.Errorf("arch %s, config %q: error %v, calls %q; want make to run", tc.arch, tc.config != "", err, rec.Calls)
+		}
+	}
+}
+
+// the same for a module: it builds against the kernel tree
+func TestModuleBuildRefusesAnotherArchitecturesTree(t *testing.T) {
+	rec := executor.NewRecorder()
+	m, _, cfg := testBuilders(t, rec)
+	if err := m.CreateModule("hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cfg.Paths.KernelDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.Paths.KernelDir, ".config"), []byte(armConfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Build.Arch = "riscv"
+	if err := m.Build(context.Background(), "hello"); err == nil || makeCalls(rec) != 0 {
+		t.Fatalf("module on an arm64 tree with arch riscv: error %v, calls %q", err, rec.Calls)
+	}
+	cfg.Build.Arch = "arm64"
+	if err := m.Build(context.Background(), "hello"); err != nil || makeCalls(rec) == 0 {
+		t.Fatalf("module on an arm64 tree with arch arm64: error %v, calls %q", err, rec.Calls)
+	}
+}
