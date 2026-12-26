@@ -35,21 +35,37 @@ func (m *Manager) Install(ctx context.Context) error {
 
 	srcDir := filepath.Join(paths.Base, "crosstool-ng-src")
 
-	// Clone crosstool-ng's pinned release if not there; an older clone is
-	// reported, not touched (it may hold the user's changes)
+	// Clone crosstool-ng's pinned release if not there. A fresh clone off
+	// the pin is removed; an older clone off the pin (it may hold the
+	// user's changes) is not touched and not built, unless
+	// ELMOS_CTNG_UNPINNED=1 asks for it: a warning alone let the second
+	// install build what the first refused (R4-2,
+	// docs/developer/r4-elmos-20261226.md)
 	if !m.fs.IsDir(srcDir) {
 		err := m.exec.Run(ctx, "git", "clone", "--depth", "1",
 			"--branch", ctngTag,
 			"https://github.com/crosstool-ng/crosstool-ng.git",
 			srcDir)
+		if m.afterClone != nil {
+			m.afterClone()
+		}
 		if err != nil {
 			return fmt.Errorf("failed to clone crosstool-ng: %w", err)
 		}
 		if got := m.gitHead(ctx, srcDir); got != ctngCommit {
-			return fmt.Errorf("crosstool-ng %s is commit %q, pinned %s", ctngTag, got, ctngCommit)
+			if rmErr := os.RemoveAll(srcDir); rmErr != nil {
+				return fmt.Errorf("crosstool-ng %s is commit %q, pinned %s; removing the clone failed: %w", ctngTag, got, ctngCommit, rmErr)
+			}
+			return fmt.Errorf("crosstool-ng %s is commit %q, pinned %s; the clone was removed", ctngTag, got, ctngCommit)
 		}
-	} else if got := m.gitHead(ctx, srcDir); got != ctngCommit && m.printer != nil {
-		m.printer.Warn("%s is commit %s, not crosstool-ng's pinned %s (%s); remove it to use the pin", srcDir, got, ctngTag, ctngCommit)
+	} else if got := m.gitHead(ctx, srcDir); got != ctngCommit {
+		if os.Getenv("ELMOS_CTNG_UNPINNED") != "1" {
+			return fmt.Errorf("%s is commit %q, not crosstool-ng's pinned %s (%s): remove it to clone the pin, "+
+				"or set ELMOS_CTNG_UNPINNED=1 to build it as it is", srcDir, got, ctngTag, ctngCommit)
+		}
+		if m.printer != nil {
+			m.printer.Warn("%s is commit %s, not crosstool-ng's pinned %s (%s): building it, as ELMOS_CTNG_UNPINNED=1 asks", srcDir, got, ctngTag, ctngCommit)
+		}
 	}
 
 	// Get install environment with brew paths
