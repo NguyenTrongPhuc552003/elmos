@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
@@ -49,7 +50,7 @@ func imageTar(t *testing.T) []byte {
 func TestWithInitReplacesInitAndKeepsMetadata(t *testing.T) {
 	initScript := []byte("#!/bin/sh\necho elmos\n")
 	var out bytes.Buffer
-	if err := withInit(&out, bytes.NewReader(imageTar(t)), initScript); err != nil {
+	if err := withInit(&out, bytes.NewReader(imageTar(t)), initScript, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	tr := tar.NewReader(&out)
@@ -158,5 +159,69 @@ func TestCreateRejectsUnknownEngine(t *testing.T) {
 	c := NewCreator(executor.NewRecorder(), filesystem.NewOSFileSystem(), cfg)
 	if err := c.Create(context.Background(), CreateOptions{Engine: "nix"}); err == nil {
 		t.Fatal("unknown engine accepted")
+	}
+}
+
+// createWith builds an image from imageTar with opts and returns its bytes.
+func createWith(t *testing.T, opts CreateOptions) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	cfg := &elconfig.Config{}
+	cfg.Build.Arch = "arm64"
+	cfg.Paths.DiskImage = filepath.Join(dir, "disk.img")
+	cfg.Paths.RootfsDir = filepath.Join(dir, "rootfs")
+	c := NewCreator(executor.NewRecorder(), filesystem.NewOSFileSystem(), cfg)
+	c.pull = func(context.Context, string, *v1.Platform) (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(imageTar(t))), nil
+	}
+	if err := c.Create(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(cfg.Paths.DiskImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// SDK-R1: with a source date the same image and inputs give the same bytes
+func TestCreateWithSourceDateIsReproducible(t *testing.T) {
+	opts := CreateOptions{Size: "64M", Image: "alpine:3.25.1@sha256:" + strings.Repeat("a", 64), SourceDateEpoch: 1767225600}
+	if !bytes.Equal(createWith(t, opts), createWith(t, opts)) {
+		t.Fatal("same image and source date, different disk images")
+	}
+	other := opts
+	other.Image = "alpine:3.25.1@sha256:" + strings.Repeat("b", 64)
+	if bytes.Equal(createWith(t, opts), createWith(t, other)) {
+		t.Fatal("different image references, same file system UUID")
+	}
+}
+
+// without a source date nothing changes: a fresh UUID per image
+func TestCreateWithoutSourceDateDiffers(t *testing.T) {
+	opts := CreateOptions{Size: "64M"}
+	if bytes.Equal(createWith(t, opts), createWith(t, opts)) {
+		t.Fatal("two images without a source date are identical")
+	}
+}
+
+func TestWithInitUsesTheGivenTime(t *testing.T) {
+	var out bytes.Buffer
+	when := time.Unix(1767225600, 0)
+	if err := withInit(&out, bytes.NewReader(imageTar(t)), []byte("x"), when); err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(&out)
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			t.Fatal("no /init in the output:", err)
+		}
+		if h.Name == "init" {
+			if !h.ModTime.Equal(when) {
+				t.Fatalf("/init time %v, want %v", h.ModTime, when)
+			}
+			return
+		}
 	}
 }
