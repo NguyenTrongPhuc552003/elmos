@@ -76,7 +76,7 @@ func TestKernelBuildRefusesAnotherArchitecturesConfig(t *testing.T) {
 				t.Errorf("arch %s on an arm64 .config: make ran: %q", tc.arch, rec.Calls)
 			}
 		} else if err != nil || makeCalls(rec) == 0 {
-			t.Errorf("arch %s, config %q: error %v, calls %q; want make to run", tc.arch, tc.config != "", err, rec.Calls)
+			t.Errorf("arch %s, .config present %v: error %v, calls %q; want make to run", tc.arch, tc.config != "", err, rec.Calls)
 		}
 	}
 }
