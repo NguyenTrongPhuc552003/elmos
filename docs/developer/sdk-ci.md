@@ -189,3 +189,9 @@ moves `linux-6.18`; KDAL and HAVEN stay pinned to run 4.
 HAVEN and KDAL keep using `linux-6.18-4`, pinned by digest in HAVEN's
 `ecosystem.lock.json` and by tag in KDAL's CI; moving them to run 5 is a
 reviewed change in those repositories.
+
+## Later reviews
+
+- [Builds 10 to 12 against build 9](sdk-builds-10-12-20261226.md)
+  (2026-12-26): kernel artifacts bit-identical; the root file system is not
+  reproducible and does not record its Alpine release (SDK-R1).
