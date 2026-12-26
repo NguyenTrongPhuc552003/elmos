@@ -48,7 +48,7 @@ func (c *Creator) Create(ctx context.Context, opts CreateOptions) error {
 
 	switch opts.Engine {
 	case "", EngineOCI:
-		return c.createFromOCI(ctx, diskImage, opts.Image, size)
+		return c.createFromOCI(ctx, diskImage, opts.Image, size, opts.SourceDateEpoch)
 	case EngineDebootstrap:
 	default:
 		return fmt.Errorf("unknown rootfs engine %q (use %s or %s)", opts.Engine, EngineOCI, EngineDebootstrap)

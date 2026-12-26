@@ -3,6 +3,7 @@ package rootfs
 import (
 	"archive/tar"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -54,7 +55,11 @@ func pullFlattened(ctx context.Context, ref string, platform *v1.Platform) (io.R
 
 // withInit copies the image tar to w, replacing any /init with the elmos
 // one, and closes the archive.
-func withInit(w io.Writer, image io.Reader, initScript []byte) error {
+// A zero modTime means the current time.
+func withInit(w io.Writer, image io.Reader, initScript []byte, modTime time.Time) error {
+	if modTime.IsZero() {
+		modTime = time.Now()
+	}
 	tr := tar.NewReader(image)
 	tw := tar.NewWriter(w)
 	for {
@@ -82,7 +87,7 @@ func withInit(w io.Writer, image io.Reader, initScript []byte) error {
 		Mode:     0o755,
 		Size:     int64(len(initScript)),
 		Typeflag: tar.TypeReg,
-		ModTime:  time.Now(),
+		ModTime:  modTime,
 	}); err != nil {
 		return err
 	}
@@ -110,7 +115,7 @@ func parseSize(s string) (int64, error) {
 }
 
 // createFromOCI writes diskImage from an OCI image.
-func (c *Creator) createFromOCI(ctx context.Context, diskImage, ref, size string) error {
+func (c *Creator) createFromOCI(ctx context.Context, diskImage, ref, size string, epoch int64) error {
 	if ref == "" {
 		ref = DefaultOCIImage
 	}
@@ -147,8 +152,15 @@ func (c *Creator) createFromOCI(ctx context.Context, diskImage, ref, size string
 	defer os.Remove(tmp)
 
 	pr, pw := io.Pipe()
-	go func() { pw.CloseWithError(withInit(pw, image, initScript)) }()
-	convErr := tarToExt4(pr, f, sizeBytes)
+	var modTime time.Time
+	var uuid *[16]byte
+	if epoch > 0 {
+		modTime = time.Unix(epoch, 0).UTC()
+		u := derivedUUID(ref, epoch)
+		uuid = &u
+	}
+	go func() { pw.CloseWithError(withInit(pw, image, initScript, modTime)) }()
+	convErr := tarToExt4(pr, f, sizeBytes, uuid)
 	_ = pr.CloseWithError(convErr)
 	if cerr := f.Close(); convErr == nil {
 		convErr = cerr
@@ -157,4 +169,16 @@ func (c *Creator) createFromOCI(ctx context.Context, diskImage, ref, size string
 		return fmt.Errorf("write ext4 from %s: %w", ref, convErr)
 	}
 	return os.Rename(tmp, diskImage)
+}
+
+// derivedUUID is the file system UUID of a reproducible image (SDK-R1): the
+// first 16 bytes of SHA-256 over the image reference and the source date,
+// marked as an RFC 9562 version 8 (custom) UUID.
+func derivedUUID(ref string, epoch int64) [16]byte {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("elmos-rootfs\x00%s\x00%d", ref, epoch)))
+	var u [16]byte
+	copy(u[:], sum[:16])
+	u[6] = u[6]&0x0f | 0x80
+	u[8] = u[8]&0x3f | 0x80
+	return u
 }

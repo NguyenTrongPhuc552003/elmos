@@ -20,9 +20,14 @@ import (
 // Adapted from hcsshim's tar2ext4.ConvertTarToExt4 (MIT, see
 // third_party/ext4/LICENSE), without its VHD, dm-verity and whiteout
 // options and their dependencies.
-func tarToExt4(r io.Reader, w io.ReadWriteSeeker, size int64) error {
+// A non-nil uuid fixes the file system UUID (SDK-R1); nil gives a random one.
+func tarToExt4(r io.Reader, w io.ReadWriteSeeker, size int64, uuid *[16]byte) error {
 	t := tar.NewReader(bufio.NewReader(r))
-	fs := compactext4.NewWriter(w, compactext4.DiskSize(size), compactext4.Writable)
+	opts := []compactext4.Option{compactext4.DiskSize(size), compactext4.Writable}
+	if uuid != nil {
+		opts = append(opts, compactext4.UUID(*uuid))
+	}
+	fs := compactext4.NewWriter(w, opts...)
 	for {
 		hdr, err := t.Next()
 		if errors.Is(err, io.EOF) {

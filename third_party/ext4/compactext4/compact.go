@@ -32,8 +32,9 @@ type Writer struct {
 	supportInlineData    bool
 	maxDiskSize          int64
 	gdBlocks             uint32
-	diskSize             int64 // elmos: requested size in blocks, 0 = as small as the content
-	writable             bool  // elmos: no read-only compatibility feature
+	diskSize             int64     // elmos: requested size in blocks, 0 = as small as the content
+	writable             bool      // elmos: no read-only compatibility feature
+	uuid                 *[16]byte // elmos: fixed file system UUID (SDK-R1)
 }
 
 // Mode flags for Linux files.
@@ -1150,6 +1151,14 @@ func Writable(w *Writer) {
 	w.writable = true
 }
 
+// UUID gives a writable file system this UUID instead of a random one, so
+// that the same content gives the same bytes. elmos change (SDK-R1).
+func UUID(u [16]byte) Option {
+	return func(w *Writer) {
+		w.uuid = &u
+	}
+}
+
 // MaximumDiskSize instructs the writer to reserve enough metadata space for the
 // specified disk size. If not provided, then 16GB is the default.
 func MaximumDiskSize(size int64) Option {
@@ -1396,13 +1405,18 @@ func (w *Writer) Close() error {
 	}
 	if w.writable {
 		sb.FeatureRoCompat &^= format.RoCompatReadonly
-		// elmos: a writable file system gets a random UUID (version 4)
-		// and the label "rootfs"; the read-only original leaves both empty.
-		if _, err := rand.Read(sb.UUID[:]); err != nil {
-			return err
+		// elmos: a writable file system gets a random UUID (version 4),
+		// or the one given with UUID, and the label "rootfs"; the
+		// read-only original leaves both empty.
+		if w.uuid != nil {
+			sb.UUID = *w.uuid
+		} else {
+			if _, err := rand.Read(sb.UUID[:]); err != nil {
+				return err
+			}
+			sb.UUID[6] = sb.UUID[6]&0x0f | 0x40
+			sb.UUID[8] = sb.UUID[8]&0x3f | 0x80
 		}
-		sb.UUID[6] = sb.UUID[6]&0x0f | 0x40
-		sb.UUID[8] = sb.UUID[8]&0x3f | 0x80
 		copy(sb.VolumeName[:], "rootfs")
 	}
 	_ = binary.Write(b, binary.LittleEndian, sb)

@@ -28,6 +28,12 @@ type CreateOptions struct {
 	// NoCheckGPG lets the debootstrap engine run without a Debian keyring,
 	// installing packages it has not verified (A3-E5)
 	NoCheckGPG bool
+	// SourceDateEpoch, when above zero, makes the OCI engine reproducible
+	// (SDK-R1): /init gets this time (seconds since 1970, UTC) and the file
+	// system a UUID derived from the image reference and this time, so the
+	// same pinned image gives the same disk image. Zero keeps the current
+	// time and a random UUID.
+	SourceDateEpoch int64
 }
 
 // debianKeyrings are the usual places of Debian's archive keyring: the
