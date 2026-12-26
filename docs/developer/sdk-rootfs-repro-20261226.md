@@ -48,8 +48,14 @@ digest and `ROOTFS_RELEASE` in one commit.
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| P1 | test-only commit at main | the new tests fail (they need `UUID`, `SourceDateEpoch`, the new `withInit`, `pinned`, `release`) | (to fill) |
-| P2 | the tests with the change, Linux, macOS, Windows | pass: a fixed UUID gives the same ext4 bytes, a random one differs; `Create` with a source date is reproducible and the UUID follows the image reference; `/init` takes the given time; `pinned` refuses `alpine:3`, a tag without digest and a short digest; `release` reads 3.25.1 and refuses an image without `/etc/alpine-release` | (to fill) |
-| P3 | pull-request job `rootfs` | the pinned image pulls for arm64, holds 3.25.1, two builds give the same hash, the two info files match; `alpine:3` refused | (to fill) |
+| P1 | test-only commit `66e7704` | the new tests fail (they need `UUID`, `SourceDateEpoch`, the new `withInit`, `pinned`, `release`) | **holds**, locally with Go 1.25 (the session cannot fetch Go 1.26): `go vet ./third_party/ext4/...` stops at `undefined: UUID`; the other packages do not compile without the change either [F] |
+| P2 | the tests with the change, Linux and Windows (pull request CI; macOS runs in its daily workflow) | pass: a fixed UUID gives the same ext4 bytes, a random one differs; `Create` with a source date is reproducible and the UUID follows the image reference; `/init` takes the given time; `pinned` refuses `alpine:3`, a tag without digest and a short digest; `release` reads 3.25.1 and refuses an image without `/etc/alpine-release` | **holds**: ci run 51923521656, vet, test, build on ubuntu-latest and windows-latest [F] |
+| P3 | pull-request job `rootfs` | the pinned image pulls for arm64, holds 3.25.1, two builds give the same hash, the two info files match; `alpine:3` refused | **holds**: run 51923521555 pulled arm64 `sha256:b5ac4df5...` (the digest Docker Hub's copies gave), Alpine 3.25.1, "Alpine Linux v3.25"; both builds `98fb637face36bff171d6923005176e6f4de6988c4c8e10e496d7628c910c46a`, also equal to the earlier run 51923265776; `alpine:3` refused [F] |
 | P4 | build 13 on `main` | double build equal, smoke boot passes, manifest lists the digests and release, published privately | (to fill) |
 | P5 | build 14 (the next SDK build, from any later change to the inputs) | `rootfs.ext4.gz` hash equal to build 13's if the root file system inputs did not change | (to fill when it runs) |
+
+**Found on the way [F].** The first run of the `rootfs` job recorded an
+empty `os_release`: Alpine's `/etc/os-release` is a link to
+`/usr/lib/os-release`. A test with the link, then the fix (commit
+"reads os-release through Alpine's link"). The quality gate also caught an
+unchecked `Close` (errcheck), fixed before merge.
