@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -40,9 +41,20 @@ func makeCalls(rec *executor.Recorder) int {
 	return n
 }
 
+// buildsOnlyOnUnix skips a test that goes through a kernel build: kbuild
+// paths cannot hold a drive colon, and ELMOS builds kernels on macOS and
+// Linux only (the check itself, configArch, is tested everywhere).
+func buildsOnlyOnUnix(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("kernel builds run on macOS and Linux; a Windows temporary path has a drive colon kbuild refuses")
+	}
+}
+
 // A4-E1 (EL-05): after `elmos arch riscv` the tree's .config is still the
 // arm64 one; building with it would mix the two, so the build stops first.
 func TestKernelBuildRefusesAnotherArchitecturesConfig(t *testing.T) {
+	buildsOnlyOnUnix(t)
 	for _, tc := range []struct {
 		config, arch string
 		refused      bool
@@ -83,6 +95,7 @@ func TestKernelBuildRefusesAnotherArchitecturesConfig(t *testing.T) {
 
 // the same for a module: it builds against the kernel tree
 func TestModuleBuildRefusesAnotherArchitecturesTree(t *testing.T) {
+	buildsOnlyOnUnix(t)
 	rec := executor.NewRecorder()
 	m, _, cfg := testBuilders(t, rec)
 	if err := m.CreateModule("hello"); err != nil {
