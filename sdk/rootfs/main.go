@@ -113,8 +113,10 @@ func inspect(ctx context.Context, ref, want string, epoch int64) (*Info, error) 
 		return nil, err
 	}
 	fsTar := mutate.Extract(img)
-	defer fsTar.Close()
 	alpine, pretty, err := release(fsTar)
+	if cerr := fsTar.Close(); err == nil {
+		err = cerr
+	}
 	if err != nil {
 		return nil, err
 	}
