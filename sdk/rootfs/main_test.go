@@ -48,3 +48,20 @@ func TestReleaseReadsAlpineRelease(t *testing.T) {
 		t.Fatal("an image without /etc/alpine-release was accepted")
 	}
 }
+
+// Alpine's /etc/os-release is a symlink to ../usr/lib/os-release
+func TestReleaseFollowsTheOSReleaseLink(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	_ = tw.WriteHeader(&tar.Header{Name: "etc/os-release", Typeflag: tar.TypeSymlink, Linkname: "../usr/lib/os-release"})
+	body := "PRETTY_NAME=\"Alpine Linux v3.25\"\n"
+	_ = tw.WriteHeader(&tar.Header{Name: "usr/lib/os-release", Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte(body))
+	_ = tw.WriteHeader(&tar.Header{Name: "etc/alpine-release", Mode: 0o644, Size: 7, Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte("3.25.1\n"))
+	_ = tw.Close()
+	rel, pretty, err := release(bytes.NewReader(buf.Bytes()))
+	if err != nil || rel != "3.25.1" || pretty != "Alpine Linux v3.25" {
+		t.Fatalf("release %q %q %v", rel, pretty, err)
+	}
+}

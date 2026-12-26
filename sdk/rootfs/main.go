@@ -50,9 +50,11 @@ func pinned(ref string) (string, error) {
 }
 
 // release reads /etc/alpine-release and PRETTY_NAME from /etc/os-release
-// in an image's flattened file system.
+// (or /usr/lib/os-release, which Alpine's /etc/os-release links to) in an
+// image's flattened file system.
 func release(fsTar io.Reader) (alpine, pretty string, err error) {
 	tr := tar.NewReader(fsTar)
+	prettyOf := map[string]string{}
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -61,27 +63,34 @@ func release(fsTar io.Reader) (alpine, pretty string, err error) {
 		if err != nil {
 			return "", "", err
 		}
-		switch strings.TrimPrefix(path.Clean("/"+h.Name), "/") {
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		switch name := strings.TrimPrefix(path.Clean("/"+h.Name), "/"); name {
 		case "etc/alpine-release":
 			b, err := io.ReadAll(io.LimitReader(tr, 256))
 			if err != nil {
 				return "", "", err
 			}
 			alpine = strings.TrimSpace(string(b))
-		case "etc/os-release":
+		case "etc/os-release", "usr/lib/os-release":
 			sc := bufio.NewScanner(io.LimitReader(tr, 64<<10))
 			for sc.Scan() {
 				if v, ok := strings.CutPrefix(sc.Text(), "PRETTY_NAME="); ok {
 					if u, err := strconv.Unquote(v); err == nil {
 						v = u
 					}
-					pretty = v
+					prettyOf[name] = v
 				}
 			}
 		}
 	}
 	if alpine == "" {
 		return "", "", errors.New("the image has no /etc/alpine-release")
+	}
+	pretty = prettyOf["etc/os-release"]
+	if pretty == "" {
+		pretty = prettyOf["usr/lib/os-release"]
 	}
 	return alpine, pretty, nil
 }
