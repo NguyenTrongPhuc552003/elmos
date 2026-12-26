@@ -28,9 +28,15 @@ long):
    `KBUILD_BUILD_TIMESTAMP`. Outputs: `Image.gz`, `config`,
    `Module.symvers`, `kernel.release` (the files KDAL's
    `scripts/ci/kernel-prepare.sh` reads today).
-2. **Root filesystem:** `elmos rootfs create` (OCI engine, `alpine:3`, the
-   same `/init`), built from this commit, in a fresh ELMOS workspace on the
-   runner; output `rootfs.ext4.gz`.
+2. **Root filesystem:** `elmos rootfs create` (OCI engine, the same
+   `/init`), built from this commit by `sdk/rootfs`; output
+   `rootfs.ext4.gz`. Since SDK-R1 it is reproducible: `ROOTFS_IMAGE` in
+   `sdk/versions.env` is pinned by digest and must hold `ROOTFS_RELEASE`,
+   `ROOTFS_EPOCH` fixes `/init`'s time and the file system UUID, `gzip -n`
+   leaves out the name and time, and the step builds the image twice and
+   requires the same bytes. The manifest records the image's index and
+   arm64 digests and its Alpine release. Pull requests that touch the SDK,
+   the rootfs engine or the ext4 writer run the same check (job `rootfs`).
 3. **Smoke boot:** the kernel and root filesystem in QEMU `virt`
    (cortex-a72, two CPUs, TCG) on the runner, until the kernel runs `/init`.
 4. **Manifest:** `manifest.json` (Linux version and tarball hash, config
@@ -195,3 +201,5 @@ reviewed change in those repositories.
 - [Builds 10 to 12 against build 9](sdk-builds-10-12-20261226.md)
   (2026-12-26): kernel artifacts bit-identical; the root file system is not
   reproducible and does not record its Alpine release (SDK-R1).
+- [The reproducible root file system](sdk-rootfs-repro-20261226.md)
+  (2026-12-26): the SDK-R1 fix.

@@ -4,6 +4,9 @@
 # release, an Actions artifact or a public link.
 name: sdk
 
+# The root file system comes from the rootfs engine and the ext4 writer, so
+# changes there rebuild the SDK too (SDK-R1). A pull request runs only the
+# reproducible root file system check (job rootfs), never the publish.
 on:
   workflow_dispatch:
   push:
@@ -11,14 +14,17 @@ on:
     paths:
       - "sdk/**"
       - ".github/workflows/sdk.yml"
+      - "core/domain/rootfs/**"
+      - "third_party/ext4/**"
+  pull_request:
+    paths:
+      - "sdk/**"
+      - ".github/workflows/sdk.yml"
+      - "core/domain/rootfs/**"
+      - "third_party/ext4/**"
 
 permissions:
   contents: read
-  packages: write
-
-concurrency:
-  group: sdk
-  cancel-in-progress: false
 
 env:
   PACKAGE: ghcr.io/nguyentrongphuc552003/elmos-sdk
@@ -31,9 +37,52 @@ defaults:
     shell: bash
 
 jobs:
+  # pull requests: the root file system, built twice from the pinned image,
+  # must give the same bytes and hold ROOTFS_RELEASE (SDK-R1)
+  rootfs:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Root filesystem, built twice
+        run: |
+          . sdk/versions.env
+          go build -o "$RUNNER_TEMP/sdk-rootfs" ./sdk/rootfs
+          for n in 1 2; do
+            "$RUNNER_TEMP/sdk-rootfs" -out "$RUNNER_TEMP/rootfs-$n.ext4" -image "$ROOTFS_IMAGE" -size "$ROOTFS_SIZE" \
+              -epoch "$ROOTFS_EPOCH" -release "$ROOTFS_RELEASE" -info "$RUNNER_TEMP/rootfs-info-$n.json"
+            gzip -9 -n "$RUNNER_TEMP/rootfs-$n.ext4"
+          done
+          a=$(sha256sum < "$RUNNER_TEMP/rootfs-1.ext4.gz" | cut -d' ' -f1)
+          b=$(sha256sum < "$RUNNER_TEMP/rootfs-2.ext4.gz" | cut -d' ' -f1)
+          echo "rootfs.ext4.gz: $a (first build), $b (second build)"
+          cat "$RUNNER_TEMP/rootfs-info-1.json"
+          cmp "$RUNNER_TEMP/rootfs-info-1.json" "$RUNNER_TEMP/rootfs-info-2.json"
+          [ "$a" = "$b" ] || { echo "FAIL: the root file system is not reproducible" >&2; exit 1; }
+      # negative control: an image not pinned by digest is refused
+      - name: Unpinned image refused
+        run: |
+          if "$RUNNER_TEMP/sdk-rootfs" -out "$RUNNER_TEMP/x.ext4" -image alpine:3 -epoch 1 -info "$RUNNER_TEMP/x.json"; then
+            echo "FAIL: alpine:3 accepted" >&2; exit 1
+          fi
+          echo "alpine:3 refused, as expected"
+
   sdk:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: sdk
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -81,11 +130,25 @@ jobs:
           strings arch/arm64/boot/Image | grep 'Linux version' > ../version-all.txt
           head -n 1 ../version-all.txt | tee ../version.txt
           grep -q '(haven@ci)' ../version.txt
-      - name: Root filesystem (ELMOS OCI engine)
+      # Reproducible (SDK-R1): the image is pinned by digest and must hold
+      # ROOTFS_RELEASE; ROOTFS_EPOCH fixes /init's time and the file system
+      # UUID; gzip -n leaves out the name and time. The image is built twice
+      # and both builds must give the same bytes.
+      - name: Root filesystem (ELMOS OCI engine), built twice
         run: |
           . sdk/versions.env
-          go run ./sdk/rootfs -out out/rootfs.ext4 -image "$ROOTFS_IMAGE" -size "$ROOTFS_SIZE"
-          gzip -9 out/rootfs.ext4
+          go build -o "$RUNNER_TEMP/sdk-rootfs" ./sdk/rootfs
+          "$RUNNER_TEMP/sdk-rootfs" -out out/rootfs.ext4 -image "$ROOTFS_IMAGE" -size "$ROOTFS_SIZE" \
+            -epoch "$ROOTFS_EPOCH" -release "$ROOTFS_RELEASE" -info rootfs-info.json
+          "$RUNNER_TEMP/sdk-rootfs" -out "$RUNNER_TEMP/rootfs-again.ext4" -image "$ROOTFS_IMAGE" -size "$ROOTFS_SIZE" \
+            -epoch "$ROOTFS_EPOCH"
+          gzip -9 -n out/rootfs.ext4
+          gzip -9 -n -c "$RUNNER_TEMP/rootfs-again.ext4" > "$RUNNER_TEMP/rootfs-again.ext4.gz"
+          a=$(sha256sum < out/rootfs.ext4.gz | cut -d' ' -f1)
+          b=$(sha256sum < "$RUNNER_TEMP/rootfs-again.ext4.gz" | cut -d' ' -f1)
+          echo "rootfs.ext4.gz: $a (first build), $b (second build)"
+          [ "$a" = "$b" ] || { echo "FAIL: the root file system is not reproducible" >&2; exit 1; }
+          cat rootfs-info.json
       - name: Smoke boot in QEMU (TCG)
         run: |
           zcat out/Image.gz > "$RUNNER_TEMP/Image"
@@ -116,6 +179,7 @@ jobs:
           out = "out"
           files = sorted(f for f in os.listdir(out))
           sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+          info = json.load(open("rootfs-info.json"))
           m = {
               "format": "elmos-sdk/1",
               "linux": {"version": os.environ["LINUX_VERSION"], "tarball_sha256": os.environ["LINUX_SHA256"],
@@ -125,7 +189,9 @@ jobs:
               "build": {"user": "haven", "host": "ci", "runner": "ubuntu-24.04-arm",
                         "time": open("build-time.txt").read().strip()},
               "rootfs": {"image": os.environ["ROOTFS_IMAGE"], "size": os.environ["ROOTFS_SIZE"],
-                         "engine": "elmos oci (sdk/rootfs)"},
+                         "engine": "elmos oci (sdk/rootfs)", "reproducible": True,
+                         **{k: info[k] for k in ("index_digest", "platform_digest", "alpine_release",
+                                                 "os_release", "source_date_epoch")}},
               "elmos_commit": os.environ["GITHUB_SHA"],
               "run": os.environ["GITHUB_RUN_NUMBER"],
               "files": {f: sha(f"{out}/{f}") for f in files},
