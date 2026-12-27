@@ -37,6 +37,6 @@ on the draft (`demo-release.md`).
 
 | Row | Check | Expected | Result |
 |---|---|---|---|
-| I1 | `kdal-isolated` on this pull request | `kdal.ko` built in the container, vermagic matches the SDK release | (to fill) |
-| I2 | negative control | the tree's build fails; `$GITHUB_ENV`, `$GITHUB_PATH` hold nothing of it; `build/sdk` matches its `SHA256SUMS` | (to fill) |
+| I1 | `kdal-isolated` on this pull request | `kdal.ko` built in the container, vermagic matches the SDK release | **holds**: `vermagic: 6.18.0 SMP preempt mod_unload aarch64` (SDK release 6.18.0), KDAL at haven main's pin, SDK at its pin [F] |
+| I2 | negative control | the tree's build fails; `$GITHUB_ENV`, `$GITHUB_PATH` hold nothing of it; `build/sdk` matches its `SHA256SUMS` | **holds**: inside the container the tree's writes to the job's files failed (`cannot create /home/runner/work/_temp/_runner_file_commands/set_env_...: Directory nonexistent`, the same for `add_path_...`); its append to `/k/Image.gz` reached only the copy; neither file holds its line; `build/sdk` checks [F] |
 | I3 | the next demo release (on demand) | D1 to D8 as before, kdal.ko from the container | (to fill when the owner asks for a demo release) |
