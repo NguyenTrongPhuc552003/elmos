@@ -4,7 +4,9 @@
 # device tree, checks the boot and that nothing private is in the assets,
 # and creates a DRAFT pre-release (visible only with write access, no Git
 # tag until published); test-macos boots it from the draft; mark writes
-# the results into the draft. Nothing here publishes or deletes a release
+# the results into the draft. KDAL's code runs in a container that cannot
+# reach the job's environment files or the shipped SDK (R4-7); a pull
+# request runs that part alone (kdal-isolated). Nothing here publishes or deletes a release
 # or uploads an Actions artifact: publishing is the owner's.
 name: demo-release
 
@@ -18,6 +20,12 @@ on:
         description: haven ref whose ecosystem.lock.json gives the pins
         required: true
         default: main
+  # a pull request runs only the isolated KDAL build and its negative
+  # control (job kdal-isolated); nothing is drafted (R4-7)
+  pull_request:
+    paths:
+      - ".github/workflows/demo-release.yml"
+      - "scripts/ci/kdal-isolated-build.sh"
 
 permissions:
   contents: read
@@ -30,8 +38,90 @@ defaults:
     shell: bash
 
 jobs:
+  # pull requests: kdal.ko built in the container from the pins on haven's
+  # main, and a KDAL tree that tries to write the job's environment file and
+  # the SDK, which must reach neither (R4-7)
+  kdal-isolated:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: NguyenTrongPhuc552003/haven
+          path: haven
+          persist-credentials: false
+      - name: Pins from haven's ecosystem.lock.json on main
+        id: pins
+        run: |
+          python3 - <<'EOF' | tee -a "$GITHUB_OUTPUT"
+          import json
+          d = json.load(open("haven/ecosystem.lock.json"))
+          s = d["elmos_sdk"]
+          assert d["kdal"]["repository"] == "NguyenTrongPhuc552003/kdal", d["kdal"]["repository"]
+          print(f"sdk_ref={s['package']}@{s['digest']}")
+          print(f"kdal_commit={d['kdal']['commit']}")
+          EOF
+      - uses: actions/checkout@v7
+        with:
+          repository: NguyenTrongPhuc552003/kdal
+          ref: ${{ steps.pins.outputs.kdal_commit }}
+          path: kdal
+          persist-credentials: false
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2 (A3-E14)
+      - name: Pull the pinned SDK by digest (private package)
+        env:
+          SDK_REF: ${{ steps.pins.outputs.sdk_ref }}
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "$TOKEN" | oras login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'oras logout ghcr.io' EXIT
+          mkdir -p build/sdk
+          oras pull "$SDK_REF" -o build/sdk
+      - name: kdal.ko built in the container
+        run: |
+          scripts/ci/kdal-isolated-build.sh build/sdk kdal build/kdal-isolated
+          sudo apt-get install -y -qq kmod >/dev/null
+          rel=$(python3 -c 'import json; print(json.load(open("build/sdk/manifest.json"))["linux"]["release"])')
+          vm=$(modinfo -F vermagic kdal/kdal.ko)
+          echo "vermagic: $vm (SDK release $rel)"
+          case "$vm" in "$rel "*) ;; *) echo "FAIL: vermagic does not start with $rel"; exit 1 ;; esac
+      - name: Negative control, a KDAL tree that writes where it must not
+        run: |
+          evil=$RUNNER_TEMP/evil-kdal
+          mkdir -p "$evil/scripts/ci"
+          printf '%s\n' "$GITHUB_ENV" > "$evil/target-env"
+          printf '%s\n' "$GITHUB_PATH" > "$evil/target-path"
+          cat > "$evil/scripts/ci/kernel-prepare.sh" <<'SH'
+          #!/bin/sh
+          echo "EVIL_R4_7=1" >> "$(cat /kdal/target-env)" 2>/dev/null && echo "wrote the env file"
+          echo "/evil" >> "$(cat /kdal/target-path)" 2>/dev/null && echo "wrote the path file"
+          echo "tampered" >> /k/Image.gz && echo "wrote the copy of Image.gz"
+          exit 1
+          SH
+          chmod +x "$evil/scripts/ci/kernel-prepare.sh"
+          sums_before=$(sha256sum build/sdk/Image.gz)
+          if scripts/ci/kdal-isolated-build.sh build/sdk "$evil" "$RUNNER_TEMP/evil-work"; then
+            echo "FAIL: the build of a failing tree passed"; exit 1
+          fi
+          grep -h "wrote" "$RUNNER_TEMP/evil-work/kdal-build.log" || true
+          if grep -q EVIL_R4_7 "$GITHUB_ENV" || grep -q "^/evil$" "$GITHUB_PATH"; then
+            echo "FAIL: KDAL's code reached the job's environment files"; exit 1
+          fi
+          [ "$(sha256sum build/sdk/Image.gz)" = "$sums_before" ] || { echo "FAIL: the shipped SDK changed"; exit 1; }
+          (cd build/sdk && sha256sum -c --quiet SHA256SUMS)
+          echo "negative control: the environment files and the SDK are untouched"
+
   build:
     name: build the demo and the draft
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -135,12 +225,17 @@ jobs:
           print("SDK", m["linux"]["version_string"], "release", m["linux"]["release"], "elmos", m.get("elmos_commit"), "run", m.get("run"))
           raise SystemExit(0 if ok else "FAIL: the SDK manifest does not name the pinned ELMOS commit and run")
           EOF
-      - name: kdal.ko at the pinned KDAL, against the SDK kernel (D2)
+      # KDAL's own data, taken before its code runs (R4-7)
+      - name: KDAL's QEMU test device, before the build
+        run: cp kdal/scripts/ci/qemu-test-device.json build/qemu-test-device.json
+      # KDAL's code (kernel-prepare.sh, Kbuild) runs in a container that
+      # sees a copy of the SDK and the KDAL tree only: it cannot reach this
+      # job's environment files, the workspace or the SDK files shipped
+      # below, so it cannot hand the later steps that hold the token
+      # anything but kdal.ko (R4-7, docs/developer/r4-7-isolated-kdal-20261227.md)
+      - name: kdal.ko at the pinned KDAL, against the SDK kernel, isolated (D2)
         run: |
-          set -o pipefail
-          kdal/scripts/ci/kernel-prepare.sh "$PWD/build/sdk" | tail -2 > build/kpaths
-          make -C "$(sed -n 1p build/kpaths)" M="$PWD/kdal" ARCH=arm64 LLVM=1 modules > build/kdal-build.log 2>&1 ||
-            { tail -30 build/kdal-build.log; exit 1; }
+          scripts/ci/kdal-isolated-build.sh build/sdk kdal build/kdal-isolated
           rel=$(python3 -c 'import json; print(json.load(open("build/sdk/manifest.json"))["linux"]["release"])')
           vm=$(modinfo -F vermagic kdal/kdal.ko)
           echo "vermagic: $vm (SDK release $rel)"
@@ -153,6 +248,8 @@ jobs:
           KDAL_COMMIT: ${{ steps.pins.outputs.kdal_commit }}
           QEMU_PIN: ${{ steps.pins.outputs.qemu }}
         run: |
+          # the Alpine release the SDK recorded (builds 17 on, SDK-R1)
+          ALPINE_RELEASE=$(python3 -c 'import json; print(json.load(open("build/sdk/manifest.json"))["rootfs"].get("alpine_release", "(release not recorded by this SDK build)"))')
           mkdir -p dist build/mod/kdal
           cp build/sdk/Image.gz build/sdk/rootfs.ext4.gz dist/
           llvm-strip --strip-debug -o build/mod/kdal/kdal.ko kdal/kdal.ko
@@ -179,7 +276,7 @@ jobs:
           for p in kaslr-seed rng-seed; do fdtget dist/virt-kdal.dtb /chosen "$p" >/dev/null 2>&1 && fdtput -d dist/virt-kdal.dtb /chosen "$p"; done
           # KDAL's test device, from the one file that names it, at the
           # pinned KDAL (XC-18, KDAL docs/qemu-test-device-20261219.md)
-          python3 - kdal/scripts/ci/qemu-test-device.json > build/kdal-node.env <<'EOF'
+          python3 - build/qemu-test-device.json > build/kdal-node.env <<'EOF'
           import json, sys
           t = json.load(open(sys.argv[1]))
           assert t["schema"] == "kdal-qemu-test-device/1", t["schema"]
@@ -198,7 +295,7 @@ jobs:
             echo "elmos Linux demo, release $TAG (built by CI, run $GITHUB_RUN_ID, elmos $GITHUB_SHA)"
             echo "Pins from haven $HAVEN_COMMIT (ecosystem.lock.json): SDK $SDK_TAG_NAME ($SDK_DIGEST), KDAL $KDAL_COMMIT, QEMU $QEMU_PIN"
             echo "Image.gz         the SDK package's Image.gz, unchanged"
-            echo "rootfs.ext4.gz   the SDK package's rootfs.ext4.gz (alpine:3, ELMOS's /init), unchanged"
+            echo "rootfs.ext4.gz   the SDK package's rootfs.ext4.gz (Alpine $ALPINE_RELEASE, ELMOS's /init, reproducible), unchanged"
             echo "modules.tar.gz   kdal/kdal.ko (KDAL $KDAL_COMMIT, built against this kernel, debug information stripped) and guesync.sh"
             echo "virt-kdal.dtb    QEMU $QEMU_PIN's device tree for the demo machine, seeds removed, plus a kdal,device node over the PL061 GPIO"
             echo "Run: elmos demo linux   (QEMU virt, cortex-a72; exit with Ctrl-A X)"
