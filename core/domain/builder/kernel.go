@@ -92,6 +92,13 @@ func (b *KernelBuilder) Configure(ctx context.Context, configType string) error 
 	if !valid {
 		return fmt.Errorf("invalid config type: %s", configType)
 	}
+	// a type that starts from the tree's .config would write another
+	// architecture's options back for this one (E5-3)
+	if !regeneratesConfig[configType] {
+		if err := b.CheckTreeArch(); err != nil {
+			return err
+		}
+	}
 
 	// Get environment with correct toolchain
 	env, crossCompile, err := getToolchainEnv(b.ctx, b.cfg, b.tm, b.fs, b.cfg.Build.Arch)
@@ -126,6 +133,23 @@ func (b *KernelBuilder) Configure(ctx context.Context, configType string) error 
 	}
 
 	return nil
+}
+
+// regeneratesConfig lists the config types that write a new .config for
+// the build's architecture without reading the tree's one; every other
+// type (oldconfig, olddefconfig, the editors, kvm_guest.config,
+// localmodconfig, localyesconfig) starts from the tree's .config and is
+// refused on another architecture's (E5-3,
+// docs/developer/a5-elmos-go-20261229.md).
+var regeneratesConfig = map[string]bool{
+	"defconfig": true, "tinyconfig": true, "allnoconfig": true, "allyesconfig": true, "allmodconfig": true,
+}
+
+// CheckTreeArch refuses a kernel tree whose .config is for another
+// architecture than the build's (A4-E1); callers that edit .config
+// themselves (kernel config -E) call it first.
+func (b *KernelBuilder) CheckTreeArch() error {
+	return checkTreeArch(b.fs, b.cfg.Paths.KernelDir, b.cfg.Build.Arch)
 }
 
 // interactiveConfig lists the config types where the person edits .config.
@@ -186,6 +210,9 @@ func (b *KernelBuilder) EnableKVMConfig(ctx context.Context) error {
 
 	if !b.fs.Exists(configFile) {
 		return fmt.Errorf(".config not found - run 'elmos kernel config' first")
+	}
+	if err := b.CheckTreeArch(); err != nil {
+		return err
 	}
 
 	// Read current config

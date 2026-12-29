@@ -216,6 +216,10 @@ func extractModuleDescription(content string) string {
 
 // PrepareHeaders runs modules_prepare to set up headers for module building.
 func (m *ModuleBuilder) PrepareHeaders(ctx context.Context) error {
+	// modules_prepare runs syncconfig on the tree's .config (E5-3)
+	if err := checkTreeArch(m.fs, m.cfg.Paths.KernelDir, m.cfg.Build.Arch); err != nil {
+		return err
+	}
 	// Get environment with correct toolchain
 	env, crossCompile, err := getToolchainEnv(m.ctx, m.cfg, m.tm, m.fs, m.cfg.Build.Arch)
 	if err != nil {

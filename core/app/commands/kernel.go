@@ -68,6 +68,11 @@ Examples:
 
 // enableKernelConfigs enables specific kernel config options and runs oldconfig.
 func enableKernelConfigs(ctx *Context, cmd *cobra.Command, opts []string) error {
+	// scripts/config edits the tree's .config before olddefconfig: another
+	// architecture's is refused first (E5-3)
+	if err := ctx.KernelBuilder.CheckTreeArch(); err != nil {
+		return err
+	}
 	configPath := ctx.Config.Paths.KernelDir + "/.config"
 	scriptsConfig := ctx.Config.Paths.KernelDir + "/scripts/config"
 

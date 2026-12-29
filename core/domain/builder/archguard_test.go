@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	elconfig "github.com/NguyenTrongPhuc552003/elmos/core/config"
 	elcontext "github.com/NguyenTrongPhuc552003/elmos/core/context"
 	"github.com/NguyenTrongPhuc552003/elmos/core/domain/toolchain"
 	"github.com/NguyenTrongPhuc552003/elmos/core/infra/executor"
@@ -114,5 +115,72 @@ func TestModuleBuildRefusesAnotherArchitecturesTree(t *testing.T) {
 	cfg.Build.Arch = "arm64"
 	if err := m.Build(context.Background(), "hello"); err != nil || makeCalls(rec) == 0 {
 		t.Fatalf("module on an arm64 tree with arch arm64: error %v, calls %q", err, rec.Calls)
+	}
+}
+
+// writeArmTree writes an arm64 .config into the test kernel tree.
+func writeArmTree(t *testing.T, kernelDir string) {
+	t.Helper()
+	if err := os.MkdirAll(kernelDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kernelDir, ".config"), []byte(armConfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// E5-3: a config type that starts from the tree's .config (oldconfig,
+// olddefconfig, the editors, kvm_guest.config, localmodconfig) would write
+// the arm64 options back for riscv, so it is refused before any command;
+// a type that writes a new .config (defconfig and the all*config types)
+// runs.
+func TestConfigureRefusesAnotherArchitecturesConfigUnlessItRegenerates(t *testing.T) {
+	buildsOnlyOnUnix(t)
+	regenerates := map[string]bool{"defconfig": true, "tinyconfig": true, "allnoconfig": true,
+		"allyesconfig": true, "allmodconfig": true}
+	for _, configType := range elconfig.KernelConfigTypes {
+		rec := executor.NewRecorder()
+		_, _, cfg := testBuilders(t, rec)
+		writeArmTree(t, cfg.Paths.KernelDir)
+		cfg.Build.Arch = "riscv"
+		fs := filesystem.NewOSFileSystem()
+		k := NewKernelBuilder(rec, fs, cfg, elcontext.New(cfg, rec, fs), toolchain.NewManager(rec, fs, cfg, ui.NewPrinter()))
+		err := k.Configure(context.Background(), configType)
+		if regenerates[configType] {
+			if err != nil || makeCalls(rec) == 0 {
+				t.Errorf("%s on an arm64 tree for riscv: error %v, calls %q; want make to run", configType, err, rec.Calls)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "configured for arm64") {
+			t.Errorf("%s on an arm64 tree for riscv: error %v, want the arch refusal", configType, err)
+		}
+		if len(rec.Calls) != 0 {
+			t.Errorf("%s on an arm64 tree for riscv: commands ran: %q", configType, rec.Calls)
+		}
+		// the same tree for its own architecture
+		rec2 := executor.NewRecorder()
+		cfg.Build.Arch = "arm64"
+		k = NewKernelBuilder(rec2, fs, cfg, elcontext.New(cfg, rec2, fs), toolchain.NewManager(rec2, fs, cfg, ui.NewPrinter()))
+		if err := k.Configure(context.Background(), configType); err != nil || makeCalls(rec2) == 0 {
+			t.Errorf("%s on an arm64 tree for arm64: error %v, calls %q; want make to run", configType, err, rec2.Calls)
+		}
+	}
+}
+
+// E5-3: modules_prepare (elmos module header) runs syncconfig on the
+// tree's .config
+func TestPrepareHeadersRefusesAnotherArchitecturesTree(t *testing.T) {
+	buildsOnlyOnUnix(t)
+	rec := executor.NewRecorder()
+	m, _, cfg := testBuilders(t, rec)
+	writeArmTree(t, cfg.Paths.KernelDir)
+	cfg.Build.Arch = "riscv"
+	if err := m.PrepareHeaders(context.Background()); err == nil || makeCalls(rec) != 0 {
+		t.Fatalf("modules_prepare on an arm64 tree with arch riscv: error %v, calls %q", err, rec.Calls)
+	}
+	cfg.Build.Arch = "arm64"
+	if err := m.PrepareHeaders(context.Background()); err != nil || makeCalls(rec) == 0 {
+		t.Fatalf("modules_prepare on an arm64 tree with arch arm64: error %v, calls %q", err, rec.Calls)
 	}
 }
