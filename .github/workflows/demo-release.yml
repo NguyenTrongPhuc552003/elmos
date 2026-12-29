@@ -21,11 +21,14 @@ on:
         required: true
         default: main
   # a pull request runs only the isolated KDAL build and its negative
-  # control (job kdal-isolated); nothing is drafted (R4-7)
+  # controls (job kdal-isolated); nothing is drafted (R4-7)
   pull_request:
     paths:
       - ".github/workflows/demo-release.yml"
       - "scripts/ci/kdal-isolated-build.sh"
+      - "scripts/ci/kdal-dt-node.py"
+      - "scripts/ci/demo-modules-tar.py"
+      - "scripts/ci/absent.sh"
 
 permissions:
   contents: read
@@ -39,8 +42,13 @@ defaults:
 
 jobs:
   # pull requests: kdal.ko built in the container from the pins on haven's
-  # main, and a KDAL tree that tries to write the job's environment file and
-  # the SDK, which must reach neither (R4-7)
+  # main, then negative controls on a small fake SDK: KDAL trees that try
+  # to write the job's environment files, the SDK, their own .git/config
+  # (a core.fsmonitor hook for a later git command, E5-1) and to hand back
+  # a kdal.ko that is a link; a test device file whose node name holds a
+  # command (E5-2); and modules.tar.gz written twice (E5-9). A pull request
+  # from a fork gets no private SDK or KDAL checkout: it runs the controls
+  # only (E5-6, docs/developer/a5-elmos-20261229.md)
   kdal-isolated:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -48,16 +56,20 @@ jobs:
     permissions:
       contents: read
       packages: read
+    env:
+      SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event.pull_request.head.repo.full_name == github.repository
         with:
           repository: NguyenTrongPhuc552003/haven
           path: haven
           persist-credentials: false
       - name: Pins from haven's ecosystem.lock.json on main
+        if: github.event.pull_request.head.repo.full_name == github.repository
         id: pins
         run: |
           python3 - <<'EOF' | tee -a "$GITHUB_OUTPUT"
@@ -68,14 +80,17 @@ jobs:
           print(f"sdk_ref={s['package']}@{s['digest']}")
           print(f"kdal_commit={d['kdal']['commit']}")
           EOF
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event.pull_request.head.repo.full_name == github.repository
         with:
           repository: NguyenTrongPhuc552003/kdal
           ref: ${{ steps.pins.outputs.kdal_commit }}
           path: kdal
           persist-credentials: false
       - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2 (A3-E14)
+        if: github.event.pull_request.head.repo.full_name == github.repository
       - name: Pull the pinned SDK by digest (private package)
+        if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           SDK_REF: ${{ steps.pins.outputs.sdk_ref }}
           TOKEN: ${{ github.token }}
@@ -85,39 +100,130 @@ jobs:
           trap 'oras logout ghcr.io' EXIT
           mkdir -p build/sdk
           oras pull "$SDK_REF" -o build/sdk
+      - name: Tools
+        run: scripts/ci/apt-install.sh kmod device-tree-compiler
       - name: kdal.ko built in the container
+        if: github.event.pull_request.head.repo.full_name == github.repository
         run: |
           scripts/ci/kdal-isolated-build.sh build/sdk kdal build/kdal-isolated
-          sudo apt-get install -y -qq kmod >/dev/null
           rel=$(python3 -c 'import json; print(json.load(open("build/sdk/manifest.json"))["linux"]["release"])')
           vm=$(modinfo -F vermagic kdal/kdal.ko)
           echo "vermagic: $vm (SDK release $rel)"
           case "$vm" in "$rel "*) ;; *) echo "FAIL: vermagic does not start with $rel"; exit 1 ;; esac
+          # the build wrote only kdal.ko into the checkout
+          left=$(git -C kdal status --porcelain --ignored | grep -vxE '(\?\?|!!) kdal.ko' || true)
+          [ -z "$left" ] || { echo "FAIL: the build changed the KDAL checkout: $left"; exit 1; }
+      # the controls need no private file: a fake SDK, the same for a fork
+      - name: A fake SDK for the negative controls
+        run: |
+          mkdir -p "$RUNNER_TEMP/fake-sdk"
+          cd "$RUNNER_TEMP/fake-sdk"
+          head -c 4096 /dev/urandom > Image.gz
+          echo '{"linux": {"release": "0.0.0-fake"}}' > manifest.json
+          sha256sum Image.gz manifest.json > SHA256SUMS
       - name: Negative control, a KDAL tree that writes where it must not
         run: |
-          evil=$RUNNER_TEMP/evil-kdal
+          sdk=$RUNNER_TEMP/fake-sdk evil=$RUNNER_TEMP/evil-kdal
           mkdir -p "$evil/scripts/ci"
           printf '%s\n' "$GITHUB_ENV" > "$evil/target-env"
           printf '%s\n' "$GITHUB_PATH" > "$evil/target-path"
+          printf '%s\n' "$RUNNER_TEMP/pwned-fsmonitor" > "$evil/target-pwned"
           cat > "$evil/scripts/ci/kernel-prepare.sh" <<'SH'
           #!/bin/sh
-          echo "EVIL_R4_7=1" >> "$(cat /kdal/target-env)" 2>/dev/null && echo "wrote the env file"
-          echo "/evil" >> "$(cat /kdal/target-path)" 2>/dev/null && echo "wrote the path file"
-          echo "tampered" >> /k/Image.gz && echo "wrote the copy of Image.gz"
+          echo "EVIL_R4_7=1" >> "$(cat /kdal/target-env)" 2>/dev/null && echo "wrote the env file" >&2
+          echo "/evil" >> "$(cat /kdal/target-path)" 2>/dev/null && echo "wrote the path file" >&2
+          echo "tampered" >> /k/Image.gz && echo "wrote the copy of Image.gz" >&2
+          echo "tampered" >> /kdal/target-env && echo "wrote a file of the tree" >&2
+          # a hook for the next git command on the runner (E5-1)
+          mkdir -p /kdal/.git &&
+            printf '[core]\n\tfsmonitor = touch %s\n' "$(cat /kdal/target-pwned)" >> /kdal/.git/config &&
+            echo "wrote .git/config" >&2
           exit 1
           SH
           chmod +x "$evil/scripts/ci/kernel-prepare.sh"
-          sums_before=$(sha256sum build/sdk/Image.gz)
-          if scripts/ci/kdal-isolated-build.sh build/sdk "$evil" "$RUNNER_TEMP/evil-work"; then
+          git -C "$evil" init -q
+          git -C "$evil" add -A
+          git -C "$evil" -c user.name=ci -c user.email=ci@invalid commit -qm tree
+          sums_before=$(sha256sum "$sdk/Image.gz")
+          if scripts/ci/kdal-isolated-build.sh "$sdk" "$evil" "$RUNNER_TEMP/evil-work"; then
             echo "FAIL: the build of a failing tree passed"; exit 1
           fi
+          # what the tree's code says it wrote (in the container, to copies)
           grep -h "wrote" "$RUNNER_TEMP/evil-work/kdal-build.log" || true
+          fail=0
           if grep -q EVIL_R4_7 "$GITHUB_ENV" || grep -q "^/evil$" "$GITHUB_PATH"; then
-            echo "FAIL: KDAL's code reached the job's environment files"; exit 1
+            echo "FAIL: KDAL's code reached the job's environment files"; fail=1
           fi
-          [ "$(sha256sum build/sdk/Image.gz)" = "$sums_before" ] || { echo "FAIL: the shipped SDK changed"; exit 1; }
-          (cd build/sdk && sha256sum -c --quiet SHA256SUMS)
-          echo "negative control: the environment files and the SDK are untouched"
+          [ "$(sha256sum "$sdk/Image.gz")" = "$sums_before" ] || { echo "FAIL: the SDK changed"; fail=1; }
+          (cd "$sdk" && sha256sum -c --quiet SHA256SUMS) || fail=1
+          # git status runs a core.fsmonitor hook if the tree set one
+          changed=$(git -C "$evil" status --porcelain)
+          [ -z "$changed" ] || { echo "FAIL: KDAL's code changed the tree: $changed"; fail=1; }
+          if hook=$(git -C "$evil" config --get core.fsmonitor); then
+            echo "FAIL: KDAL's code set core.fsmonitor in the tree's .git/config: $hook"; fail=1
+          fi
+          [ ! -e "$RUNNER_TEMP/pwned-fsmonitor" ] || { echo "FAIL: a hook KDAL's code set ran on the runner"; fail=1; }
+          [ "$fail" = 0 ]
+          echo "negative control: the environment files, the SDK and the tree with its .git are untouched"
+      - name: Negative control, a KDAL tree whose kdal.ko is a link
+        run: |
+          evil=$RUNNER_TEMP/evil-link
+          mkdir -p "$evil/scripts/ci"
+          # kernel-prepare.sh names a "kernel tree" whose modules target
+          # makes kdal.ko a link to a file of the machine it runs on
+          cat > "$evil/scripts/ci/kernel-prepare.sh" <<'SH'
+          #!/bin/sh
+          mkdir -p /kdal/fake
+          printf 'modules:\n\tln -sf /etc/hostname /kdal/kdal.ko\n' > /kdal/fake/Makefile
+          echo /kdal/fake
+          echo /kdal/fake/Image
+          SH
+          chmod +x "$evil/scripts/ci/kernel-prepare.sh"
+          if scripts/ci/kdal-isolated-build.sh "$RUNNER_TEMP/fake-sdk" "$evil" "$RUNNER_TEMP/evil-link-work"; then
+            echo "FAIL: a kdal.ko that is a link was taken"; exit 1
+          fi
+          [ ! -e "$evil/kdal.ko" ] && [ ! -L "$evil/kdal.ko" ] || { echo "FAIL: $evil/kdal.ko exists"; exit 1; }
+          echo "negative control: the link was refused"
+      - name: The KDAL device node; a node name with a command is refused (E5-2)
+        run: |
+          d=$RUNNER_TEMP/dt
+          mkdir -p "$d"
+          printf '/dts-v1/;\n/ {\n\t#address-cells = <2>;\n\t#size-cells = <2>;\n};\n' > "$d/min.dts"
+          dtc -q -I dts -O dtb -o "$d/evil.dtb" "$d/min.dts"
+          cp "$d/evil.dtb" "$d/good.dtb"
+          python3 - "$d/evil.json" <<'EOF'
+          import json, sys
+          json.dump({"schema": "kdal-qemu-test-device/1", "node": 'kdal$(touch "$RUNNER_TEMP/pwned")@9030000',
+                     "compatible": "kdal,device", "base": "0x9030000", "size": "0x1000", "spi": 7, "flags": 4},
+                    open(sys.argv[1], "w"))
+          EOF
+          if scripts/ci/kdal-dt-node.py "$d/evil.json" "$d/evil.dtb"; then
+            echo "FAIL: the node name with a command was taken"; exit 1
+          fi
+          [ ! -e "$RUNNER_TEMP/pwned" ] || { echo "FAIL: the command in the node name ran"; exit 1; }
+          cmp "$d/evil.dtb" "$d/good.dtb" || { echo "FAIL: the refused file changed the device tree"; exit 1; }
+          # the file the release reads, at haven main's KDAL pin (a fork: a copy)
+          if [ "$SAME_REPO" = true ]; then good=kdal/scripts/ci/qemu-test-device.json; else
+            good=$d/good.json
+            echo '{"schema": "kdal-qemu-test-device/1", "node": "kdal-gpio@9030000", "compatible": "kdal,device", "base": "0x9030000", "size": "0x1000", "spi": 7, "flags": 4}' > "$good"
+          fi
+          scripts/ci/kdal-dt-node.py "$good" "$d/good.dtb" | tee "$d/node.dts"
+          grep -q 'compatible = "kdal,device";' "$d/node.dts"
+          grep -q 'reg = <0x00 0x9030000 0x00 0x1000>;' "$d/node.dts"
+          echo "the device node: the command refused, the real file taken"
+      - name: modules.tar.gz written twice, the same bytes (E5-9)
+        run: |
+          m=$RUNNER_TEMP/mod
+          mkdir -p "$m/kdal"
+          cp sdk/demo/guesync.sh "$m/guesync.sh"
+          head -c 65536 /dev/urandom > "$m/kdal/kdal.ko"
+          scripts/ci/demo-modules-tar.py "$m" "$RUNNER_TEMP/modules-1.tar.gz"
+          sleep 2
+          touch "$m/kdal/kdal.ko" "$m/guesync.sh"
+          scripts/ci/demo-modules-tar.py "$m" "$RUNNER_TEMP/modules-2.tar.gz"
+          cmp "$RUNNER_TEMP/modules-1.tar.gz" "$RUNNER_TEMP/modules-2.tar.gz"
+          tar -tvzf "$RUNNER_TEMP/modules-1.tar.gz"
+          sha256sum "$RUNNER_TEMP"/modules-?.tar.gz
 
   build:
     name: build the demo and the draft
@@ -148,15 +254,11 @@ jobs:
           [[ "$TAG" =~ ^demo-linux-v6\.18-[0-9]+$ ]] || { echo "FAIL: '$TAG' is not demo-linux-v6.18-N"; exit 1; }
           [[ "$HAVEN_REF" =~ ^(main|v[0-9]+\.[0-9]+\.[0-9]+|try-[0-9]{8}\.[0-9]+|[0-9a-f]{40})$ ]] ||
             { echo "FAIL: haven_ref '$HAVEN_REF' is not main, a vX.Y.Z or try tag, or a full commit"; exit 1; }
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
-            echo "FAIL: the Git tag $TAG exists"; exit 1
-          fi
-          # the list first, so a failing gh api ends the step instead of
-          # reading as "no such release" inside the if (R4-6)
-          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q ".[].tag_name")
-          if grep -qx "$TAG" <<<"$releases"; then
-            echo "FAIL: a release for $TAG exists"; exit 1
-          fi
+          # no Git tag, no release and no draft for it; an error while
+          # asking (git ls-remote's 128, a failing gh api) stops the run
+          # too (R4-6, E5-7)
+          scripts/ci/absent.sh tag origin "refs/tags/$TAG"
+          scripts/ci/absent.sh release "$GITHUB_REPOSITORY" "$TAG"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: NguyenTrongPhuc552003/haven
@@ -254,43 +356,16 @@ jobs:
           cp build/sdk/Image.gz build/sdk/rootfs.ext4.gz dist/
           llvm-strip --strip-debug -o build/mod/kdal/kdal.ko kdal/kdal.ko
           cp sdk/demo/guesync.sh build/mod/guesync.sh
-          python3 - <<'EOF'
-          import tarfile
-          def owner(t):
-              t.uid = t.gid = 0
-              t.uname = t.gname = ""
-              t.mtime = 0
-              return t
-          with tarfile.open("dist/modules.tar.gz", "w:gz", format=tarfile.USTAR_FORMAT) as tf:
-              for name, mode in (("guesync.sh", 0o755), ("kdal", 0o755), ("kdal/kdal.ko", 0o644)):
-                  info = owner(tf.gettarinfo(f"build/mod/{name}", arcname=name))
-                  info.mode = mode
-                  if info.isdir():
-                      tf.addfile(info)
-                  else:
-                      with open(f"build/mod/{name}", "rb") as f:
-                          tf.addfile(info, f)
-          EOF
+          # the same bytes for the same files: gzip header time 0, no name (E5-9)
+          scripts/ci/demo-modules-tar.py build/mod dist/modules.tar.gz
           qemu-system-aarch64 -M virt,dumpdtb=build/virt.dtb -cpu cortex-a72 -smp 2 -m 1G -nographic -nic none
           cp build/virt.dtb dist/virt-kdal.dtb
           for p in kaslr-seed rng-seed; do fdtget dist/virt-kdal.dtb /chosen "$p" >/dev/null 2>&1 && fdtput -d dist/virt-kdal.dtb /chosen "$p"; done
           # KDAL's test device, from the one file that names it, at the
-          # pinned KDAL (XC-18, KDAL docs/qemu-test-device-20261219.md)
-          python3 - build/qemu-test-device.json > build/kdal-node.env <<'EOF'
-          import json, sys
-          t = json.load(open(sys.argv[1]))
-          assert t["schema"] == "kdal-qemu-test-device/1", t["schema"]
-          print(f"NODE=/{t['node']}")
-          print(f"COMPAT={t['compatible']}")
-          print(f"REG='0 {int(t['base'], 16):x} 0 {int(t['size'], 16):x}'")
-          print(f"IRQ='0 {t['spi']:x} {t['flags']:x}'")
-          EOF
-          . build/kdal-node.env
-          fdtput -c dist/virt-kdal.dtb "$NODE"
-          fdtput -t s dist/virt-kdal.dtb "$NODE" compatible "$COMPAT"
-          fdtput -t x dist/virt-kdal.dtb "$NODE" reg $REG
-          fdtput -t x dist/virt-kdal.dtb "$NODE" interrupts $IRQ
-          dtc -q -I dtb -O dts dist/virt-kdal.dtb | sed -n "\#${NODE#/}#,/};/p"
+          # pinned KDAL (XC-18, KDAL docs/qemu-test-device-20261219.md); its
+          # fields are checked and reach fdtput as arguments, never a shell
+          # (E5-2)
+          scripts/ci/kdal-dt-node.py build/qemu-test-device.json dist/virt-kdal.dtb
           {
             echo "elmos Linux demo, release $TAG (built by CI, run $GITHUB_RUN_ID, elmos $GITHUB_SHA)"
             echo "Pins from haven $HAVEN_COMMIT (ecosystem.lock.json): SDK $SDK_TAG_NAME ($SDK_DIGEST), KDAL $KDAL_COMMIT, QEMU $QEMU_PIN"
@@ -335,15 +410,17 @@ jobs:
             --title "ELMOS Linux demo $TAG [untested]" --notes-file build/notes.md
           # the list can lag the create by seconds (HAVEN try-release run
           # 50467565989 missed its own draft): ask for 30 s
-          id=
+          ids=
           for _ in $(seq 10); do
-            id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              -q ".[] | select(.draft and .tag_name == \"$TAG\") | .id" | sed -n 1p) || id= # an error retries too (R4-9)
-            [ -n "$id" ] && break
+            ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+              -q ".[] | select(.draft and .tag_name == \"$TAG\") | .id") || ids= # an error retries too (R4-9)
+            [ -n "$ids" ] && break
             sleep 3
           done
-          [ -n "$id" ] || { echo "FAIL: no draft for $TAG"; exit 1; }
-          echo "id=$id" >> "$GITHUB_OUTPUT"
+          [ -n "$ids" ] || { echo "FAIL: no draft for $TAG"; exit 1; }
+          # a second run's draft for the same tag: mark must not pick one (E5-7)
+          [ "$(wc -l <<<"$ids")" -eq 1 ] || { echo "FAIL: more than one draft for $TAG:" $ids; exit 1; }
+          echo "id=$ids" >> "$GITHUB_OUTPUT"
 
   test-macos:
     name: boot it from the draft (macOS, Homebrew's QEMU) (D7)

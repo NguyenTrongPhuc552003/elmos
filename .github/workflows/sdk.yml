@@ -5,8 +5,11 @@
 name: sdk
 
 # The root file system comes from the rootfs engine and the ext4 writer, so
-# changes there rebuild the SDK too (SDK-R1). A pull request runs only the
-# reproducible root file system check (job rootfs), never the publish.
+# changes there rebuild the SDK too (SDK-R1), and so do changes in the
+# packages and init templates they use and in go.mod and go.sum
+# (scripts/ci/check-sdk-paths.py checks both lists, E5-5). A pull request
+# runs only the reproducible root file system check (job rootfs), never
+# the publish.
 on:
   workflow_dispatch:
   push:
@@ -16,12 +19,26 @@ on:
       - ".github/workflows/sdk.yml"
       - "core/domain/rootfs/**"
       - "third_party/ext4/**"
+      - "core/config/**"
+      - "core/context/**"
+      - "core/infra/**"
+      - "assets/embed.go"
+      - "assets/templates/init/**"
+      - "go.mod"
+      - "go.sum"
   pull_request:
     paths:
       - "sdk/**"
       - ".github/workflows/sdk.yml"
       - "core/domain/rootfs/**"
       - "third_party/ext4/**"
+      - "core/config/**"
+      - "core/context/**"
+      - "core/infra/**"
+      - "assets/embed.go"
+      - "assets/templates/init/**"
+      - "go.mod"
+      - "go.sum"
 
 permissions:
   contents: read
@@ -231,11 +248,10 @@ jobs:
           echo "$TOKEN" | oras login ghcr.io -u "$ACTOR" --password-stdin
           TAG="linux-${LINUX_VERSION}-${GITHUB_RUN_NUMBER}"
           # a re-run keeps its run number: never push over a published
-          # build that HAVEN or KDAL may pin (S8)
-          if oras manifest fetch "$PACKAGE:$TAG" > /dev/null 2>&1; then
-            echo "$PACKAGE:$TAG already exists: start a new run instead of re-running this one" >&2
-            exit 1
-          fi
+          # build that HAVEN or KDAL may pin (S8); an error other than
+          # "not found" stops the push too (E5-7)
+          scripts/ci/absent.sh oci "$PACKAGE:$TAG" ||
+            { echo "$PACKAGE:$TAG exists or cannot be checked: start a new run instead of re-running this one" >&2; exit 1; }
           cd out
           oras push "$PACKAGE:$TAG" \
             --artifact-type application/vnd.haven.elmos-sdk.v1 \

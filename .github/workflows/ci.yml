@@ -57,6 +57,10 @@ jobs:
         run: scripts/check-kernel-patches.sh v6.18
       - name: The runner-retry decision (docs/developer/ci-runner-retry-20261219.md, Q1)
         run: python3 -m unittest -v scripts/ci/test_runner_retry.py
+      - name: The CI helper scripts (docs/developer/a5-elmos-20261229.md)
+        run: python3 -m unittest -v scripts/ci/test_ci_scripts.py
+      - name: sdk.yml's paths filters cover the root file system's inputs (E5-5)
+        run: python3 scripts/ci/check-sdk-paths.py
 
   # The one check main's ruleset requires: every job above passed (a new
   # job is required by being listed in needs, not in the ruleset).

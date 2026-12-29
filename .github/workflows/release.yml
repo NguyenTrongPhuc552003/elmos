@@ -29,17 +29,25 @@ jobs:
       contents: write
     outputs:
       id: ${{ steps.draft.outputs.id }}
+    # the write token goes only to the two steps that call gh, and the
+    # checkout keeps no credentials in .git/config: the build steps run Go
+    # tools and the module downloads with neither (E5-8,
+    # docs/developer/a5-elmos-20261229.md)
     env:
       VERSION: ${{ inputs.version }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: The version is new and has a changelog section
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "FAIL: '$VERSION' is not X.Y.Z"; exit 1; }
-          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
-            echo "FAIL: the Git tag v$VERSION exists"; exit 1
-          fi
+          # no Git tag, no release and no draft for it; an error while
+          # asking stops the run too (E5-7)
+          scripts/ci/absent.sh tag origin "refs/tags/v$VERSION"
+          scripts/ci/absent.sh release "$GITHUB_REPOSITORY" "v$VERSION"
           grep -q "^## \[$VERSION\] - " CHANGELOG.md || { echo "FAIL: CHANGELOG.md has no '## [$VERSION] - DATE' section"; exit 1; }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -81,20 +89,24 @@ jobs:
         run: python3 sdk/check-public-assets.py dist notes.md
       - name: Draft release
         id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" \
             --title "v$VERSION: Embedded Linux on Multi-OS [untested]" --notes-file notes.md
           # the list can lag the create by seconds (HAVEN try-release run
           # 50467565989 missed its own draft): ask for 30 s
-          id=
+          ids=
           for _ in $(seq 10); do
-            id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" | sed -n 1p) || id= # an error retries too (R4-9)
-            [ -n "$id" ] && break
+            ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+              -q ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id") || ids= # an error retries too (R4-9)
+            [ -n "$ids" ] && break
             sleep 3
           done
-          [ -n "$id" ] || { echo "FAIL: no draft for v$VERSION"; exit 1; }
-          echo "id=$id" >> "$GITHUB_OUTPUT"
+          [ -n "$ids" ] || { echo "FAIL: no draft for v$VERSION"; exit 1; }
+          # a second run's draft for the same tag: mark must not pick one (E5-7)
+          [ "$(wc -l <<<"$ids")" -eq 1 ] || { echo "FAIL: more than one draft for v$VERSION:" $ids; exit 1; }
+          echo "id=$ids" >> "$GITHUB_OUTPUT"
 
   smoke:
     name: run it from the draft (${{ matrix.os }})
