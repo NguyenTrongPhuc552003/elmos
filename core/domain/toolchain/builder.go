@@ -40,7 +40,8 @@ func (m *Manager) Install(ctx context.Context) error {
 	// user's changes) is not touched and not built, unless
 	// ELMOS_CTNG_UNPINNED=1 asks for it: a warning alone let the second
 	// install build what the first refused (R4-2,
-	// docs/developer/r4-elmos-20261226.md)
+	// docs/developer/r4-elmos-20261226.md). At the pinned commit, changed
+	// or untracked files are off the pin too (E5-11)
 	if !m.fs.IsDir(srcDir) {
 		err := m.exec.Run(ctx, "git", "clone", "--depth", "1",
 			"--branch", ctngTag,
@@ -58,13 +59,13 @@ func (m *Manager) Install(ctx context.Context) error {
 			}
 			return fmt.Errorf("crosstool-ng %s is commit %q, pinned %s; the clone was removed", ctngTag, got, ctngCommit)
 		}
-	} else if got := m.gitHead(ctx, srcDir); got != ctngCommit {
+	} else if off := m.offPin(ctx, srcDir); off != "" {
 		if os.Getenv("ELMOS_CTNG_UNPINNED") != "1" {
-			return fmt.Errorf("%s is commit %q, not crosstool-ng's pinned %s (%s): remove it to clone the pin, "+
-				"or set ELMOS_CTNG_UNPINNED=1 to build it as it is", srcDir, got, ctngTag, ctngCommit)
+			return fmt.Errorf("%s %s, not crosstool-ng's pinned %s (%s) as cloned: remove it to clone the pin, "+
+				"or set ELMOS_CTNG_UNPINNED=1 to build it as it is", srcDir, off, ctngTag, ctngCommit)
 		}
 		if m.printer != nil {
-			m.printer.Warn("%s is commit %s, not crosstool-ng's pinned %s (%s): building it, as ELMOS_CTNG_UNPINNED=1 asks", srcDir, got, ctngTag, ctngCommit)
+			m.printer.Warn("%s %s, not crosstool-ng's pinned %s (%s) as cloned: building it, as ELMOS_CTNG_UNPINNED=1 asks", srcDir, off, ctngTag, ctngCommit)
 		}
 	}
 
@@ -95,6 +96,28 @@ func (m *Manager) Install(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// offPin says how the crosstool-ng tree in dir differs from the pinned
+// release as cloned, or "" when it does not: another commit, or local
+// changes or untracked files at the pinned commit (E5-11,
+// docs/developer/a5-elmos-go-20261229.md). Files crosstool-ng's
+// .gitignore lists (bootstrap's, configure's and make's) do not count, so
+// a tree an earlier install built is at the pin.
+func (m *Manager) offPin(ctx context.Context, dir string) string {
+	if got := m.gitHead(ctx, dir); got != ctngCommit {
+		return fmt.Sprintf("is commit %q", got)
+	}
+	out, err := m.exec.Output(ctx, "git", "-C", dir, "status", "--porcelain")
+	if err != nil {
+		return fmt.Sprintf("has a git status that cannot be read (%v)", err)
+	}
+	if st := strings.TrimSpace(string(out)); st != "" {
+		n := len(strings.Split(st, "\n"))
+		return fmt.Sprintf("has local changes or untracked files at the pinned commit (%d in git status, first %q)",
+			n, strings.SplitN(st, "\n", 2)[0])
+	}
+	return ""
 }
 
 // gitHead is the commit checked out in dir, or "".
