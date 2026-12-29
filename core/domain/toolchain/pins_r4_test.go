@@ -2,6 +2,7 @@ package toolchain
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,5 +73,51 @@ func TestInstallRemovesAFreshCloneOffThePin(t *testing.T) {
 	}
 	if _, err := os.Stat(src); !os.IsNotExist(err) {
 		t.Fatalf("the fresh clone is still there (%v): the next install would build it", err)
+	}
+}
+
+// E5-11: a tree at the pinned commit with local changes or untracked
+// files passed the commit check; git status --porcelain must be empty
+// too, unless ELMOS_CTNG_UNPINNED=1. Ignored build files (git status does
+// not list them) do not count.
+func TestInstallRefusesAChangedTreeAtThePin(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, unpinned string
+		statusFails, built     bool
+	}{
+		{"clean", "", "", false, true},
+		{"a changed file", " M scripts/build/cc/gcc.sh\n", "", false, false},
+		{"an untracked file", "?? samples/evil/crosstool.config\n", "", false, false},
+		{"git status fails", "", "", true, false},
+		{"a changed file, asked for", " M scripts/build/cc/gcc.sh\n", "1", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ELMOS_CTNG_UNPINNED", tc.unpinned)
+			rec := executor.NewRecorder()
+			m := testManager(t, rec)
+			src := filepath.Join(m.Paths().Base, "crosstool-ng-src")
+			if err := os.MkdirAll(src, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			rec.Outputs["git -C "+src+" rev-parse HEAD"] = ctngCommit + "\n"
+			rec.Outputs["git -C "+src+" status --porcelain"] = tc.status
+			if tc.statusFails {
+				rec.Fail["git -C "+src+" status --porcelain"] = errors.New("not a git repository")
+			}
+			err := m.Install(context.Background())
+			if bootstrapped(rec) != tc.built {
+				t.Fatalf("bootstrap ran %v, want %v (error %v, calls %q)", bootstrapped(rec), tc.built, err, rec.Calls)
+			}
+			if !tc.built && (err == nil || !strings.Contains(err.Error(), "ELMOS_CTNG_UNPINNED")) {
+				t.Fatalf("error %v, want a refusal naming ELMOS_CTNG_UNPINNED", err)
+			}
+			asked := false
+			for _, c := range rec.Calls {
+				asked = asked || c == "git -C "+src+" status --porcelain"
+			}
+			if !asked {
+				t.Fatalf("git status was not asked: %q", rec.Calls)
+			}
+		})
 	}
 }

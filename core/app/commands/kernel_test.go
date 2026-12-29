@@ -2,13 +2,17 @@ package commands
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/NguyenTrongPhuc552003/elmos/core/config"
 	elcontext "github.com/NguyenTrongPhuc552003/elmos/core/context"
+	"github.com/NguyenTrongPhuc552003/elmos/core/domain/builder"
 	"github.com/NguyenTrongPhuc552003/elmos/core/domain/patch"
+	"github.com/NguyenTrongPhuc552003/elmos/core/domain/toolchain"
 	"github.com/NguyenTrongPhuc552003/elmos/core/infra/executor"
 	"github.com/NguyenTrongPhuc552003/elmos/core/infra/filesystem"
 	"github.com/NguyenTrongPhuc552003/elmos/core/ui"
@@ -86,5 +90,48 @@ func TestKernelCloneFullAndNoPatches(t *testing.T) {
 	if len(calls) != 1 || strings.Contains(calls[0], "--depth") ||
 		!strings.Contains(calls[0], "--branch v6.12") {
 		t.Fatalf("calls = %v", calls)
+	}
+}
+
+// E5-3: `kernel config -E` edits the tree's .config with scripts/config
+// before olddefconfig; an arm64 .config with arch riscv is refused before
+// either runs.
+func TestKernelConfigEnableRefusesAnotherArchitecturesConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("kernel builds run on macOS and Linux")
+	}
+	for _, tc := range []struct {
+		arch    string
+		refused bool
+	}{{"riscv", true}, {"arm64", false}} {
+		ctx, rec := newKernelTestContext(t)
+		ctx.Config.Build.Arch = tc.arch
+		if err := os.MkdirAll(ctx.Config.Paths.KernelDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		arm := "#\n# Automatically generated file; DO NOT EDIT.\n# Linux/arm64 6.18.0 Kernel Configuration\n#\n"
+		if err := os.WriteFile(filepath.Join(ctx.Config.Paths.KernelDir, ".config"), []byte(arm), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ctx.KernelBuilder = builder.NewKernelBuilder(rec, ctx.FS, ctx.Config, ctx.AppContext,
+			toolchain.NewManager(rec, ctx.FS, ctx.Config, ctx.Printer))
+		cmd := buildKernelConfigCmd(ctx)
+		cmd.SetContext(context.Background())
+		cmd.SetArgs([]string{"-E", "NETFILTER"})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		err := cmd.Execute()
+		var edits []string
+		for _, c := range rec.Calls {
+			if strings.Contains(c, "scripts/config") || strings.HasPrefix(c, "make ") {
+				edits = append(edits, c)
+			}
+		}
+		if tc.refused {
+			if err == nil || !strings.Contains(err.Error(), "configured for arm64") || len(edits) != 0 {
+				t.Errorf("-E on an arm64 .config with arch riscv: error %v, edits %q; want a refusal and none", err, edits)
+			}
+		} else if err != nil || len(edits) == 0 {
+			t.Errorf("-E on an arm64 .config with arch arm64: error %v, edits %q; want scripts/config and make", err, edits)
+		}
 	}
 }

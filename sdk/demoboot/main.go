@@ -2,10 +2,11 @@
 // (docs/developer/demo-release.md, workflow step 3): it prepares a release
 // directory with the same code as `elmos demo linux` (demo.PrepareLinux),
 // runs QEMU with demo.LinuxArgs, reads the console until every marker has
-// appeared, and stops QEMU.
+// appeared in order, and stops QEMU.
 //
 // Usage: go run ./sdk/demoboot DIR [SECONDS]
-// Exit status 0 if every marker appeared within SECONDS (default 300).
+// Exit status 0 if every marker appeared, in order, within SECONDS
+// (default 300).
 package main
 
 import (
@@ -21,24 +22,41 @@ import (
 	"github.com/NguyenTrongPhuc552003/elmos/core/domain/demo"
 )
 
-// Markers are the console lines the check waits for, in boot order.
+// DeviceMarker is the demand line of KDAL's test device: the node
+// KDAL's scripts/ci/qemu-test-device.json names ("kdal-gpio@9030000", the
+// node the release adds to virt-kdal.dtb), as KDAL's demand report prints
+// it ("node": "%pOF", src/core/demand.c). guesync.sh prints the "KDAL
+// resource demand" header whenever the report can be read, also when it
+// lists no device, so the header alone did not show the device (E5-10,
+// docs/developer/a5-elmos-go-20261229.md).
+const DeviceMarker = `"node": "/kdal-gpio@9030000"`
+
+// Markers are the console lines the check waits for, in boot order: each
+// counts only after the one before it.
 var Markers = []string{
 	"Linux version 6.18.0 (haven@ci)",
 	"Run /init as init process",
 	"[GUEST] kdal loaded OK",
 	"KDAL resource demand",
+	DeviceMarker,
 	"System ready.",
 }
 
-// missing returns the markers not yet in seen.
-func missing(seen map[string]bool) []string {
-	var m []string
-	for _, k := range Markers {
-		if !seen[k] {
-			m = append(m, k)
-		}
+// scanner follows the console: next is the index of the first marker not
+// yet seen in order.
+type scanner struct{ next int }
+
+// line takes one console line; it reports whether every marker is seen.
+func (s *scanner) line(l string) bool {
+	for s.next < len(Markers) && strings.Contains(l, Markers[s.next]) {
+		s.next++
 	}
-	return m
+	return s.next == len(Markers)
+}
+
+// missing returns the markers not yet seen in order.
+func (s *scanner) missing() []string {
+	return Markers[s.next:]
 }
 
 func run(dir string, limit time.Duration) error {
@@ -58,25 +76,20 @@ func run(dir string, limit time.Duration) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	seen := map[string]bool{}
+	var seen scanner
 	sc := bufio.NewScanner(out)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
 		line := sc.Text()
 		fmt.Println(line)
-		for _, k := range Markers {
-			if strings.Contains(line, k) {
-				seen[k] = true
-			}
-		}
-		if len(missing(seen)) == 0 {
+		if seen.line(line) {
 			break
 		}
 	}
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
-	if m := missing(seen); len(m) > 0 {
-		return fmt.Errorf("after %.0f s, markers missing: %s", time.Since(start).Seconds(), strings.Join(m, " | "))
+	if m := seen.missing(); len(m) > 0 {
+		return fmt.Errorf("after %.0f s, markers missing or out of order: %s", time.Since(start).Seconds(), strings.Join(m, " | "))
 	}
 	fmt.Printf("demoboot: every marker in %.1f s\n", time.Since(start).Seconds())
 	return nil

@@ -6,6 +6,21 @@ Release notes for each version are on its GitHub release page.
 
 ## [Unreleased]
 
+### Fixed
+
+- `elmos module header`, `elmos kernel config` for the types that start
+  from the tree's `.config` (oldconfig, olddefconfig, the editors,
+  kvm_guest.config, localmodconfig, localyesconfig) and
+  `elmos kernel config -E` refuse a kernel tree configured for another
+  architecture, as the kernel and module builds do; defconfig and the
+  all*config types still write a new `.config`.
+- `elmos rootfs clean` and `rootfs create` refuse to remove the
+  workspace's kernel, modules, apps, toolchains and image directories and
+  system directories such as `/usr/local` or `/opt/homebrew`.
+- `elmos toolchains install` refuses a crosstool-ng tree at the pinned
+  commit that has local changes or untracked files, unless
+  `ELMOS_CTNG_UNPINNED=1`.
+
 ### Removed
 
 - The demo fetcher's Codeberg fallback: the Codeberg repositories are
